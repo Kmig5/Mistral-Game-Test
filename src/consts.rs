@@ -1,0 +1,11 @@
+pub const GRAVITY: f32 = 0.6;
+pub const JUMP_FORCE: f32 = -13.0;
+pub const SUPER_JUMP_MULT: f32 = 1.6;
+pub const MOVE_SPEED: f32 = 4.0;
+pub const ACCEL: f32 = 0.25;
+pub const SCREEN_WIDTH: f32 = 800.0;
+pub const SCREEN_HEIGHT: f32 = 600.0;
+pub const SUPER_JUMP_DURATION: u32 = 240;
+pub const SHAKE_DURATION: u32 = 30;
+pub const GONE_DURATION: u32 = 240;
+pub const SPIKE_HEIGHT: f32 = 20.0;
