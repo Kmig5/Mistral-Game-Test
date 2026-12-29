@@ -672,7 +672,12 @@ impl Game {
             new_record: false,
             goal_x: 0.0,
             goal_y: 0.0,
-            camera: Camera2D::from_display_rect(Rect::new(0.0, 0.0, SCREEN_WIDTH, SCREEN_HEIGHT)),
+            camera: {
+                let mut cam =
+                    Camera2D::from_display_rect(Rect::new(0.0, 0.0, SCREEN_WIDTH, SCREEN_HEIGHT));
+                cam.zoom.y = 2.0 / SCREEN_HEIGHT;
+                cam
+            },
             frames: 0,
         };
         game.load_level(0);
