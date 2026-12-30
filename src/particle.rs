@@ -40,7 +40,7 @@ pub fn update_particles(particles: &mut Vec<Particle>) {
 pub fn draw_particles(particles: &[Particle], cam_x: f32) {
     for p in particles {
         let c = Color::new(p.color.r, p.color.g, p.color.b, p.life / p.max_life);
-        let sx = p.x - cam_x + crate::consts::SCREEN_WIDTH / 2.0;
+        let sx = p.x - cam_x + crate::display::world_width() / 2.0;
         draw_circle(sx, p.y, p.size, c);
     }
 }

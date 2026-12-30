@@ -1,4 +1,5 @@
 use crate::consts::*;
+use crate::display;
 use crate::input::{
     attack_pressed, jump_pressed, move_input, special_pressed, ControlScheme,
 };
@@ -190,7 +191,7 @@ impl Player {
     }
 
     pub fn draw(&self, sprites: &Sprites, cam_x: f32, show_marker: bool) {
-        let cx = self.center_x() - cam_x + SCREEN_WIDTH / 2.0;
+        let cx = self.center_x() - cam_x + display::world_width() / 2.0;
         let bottom = GROUND_Y - self.z;
         let flip = !self.facing_right;
 

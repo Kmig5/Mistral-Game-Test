@@ -5,10 +5,38 @@
         event.preventDefault();
     });
 
+    function toggleFullscreen() {
+        if (document.fullscreenElement) {
+            if (document.exitFullscreen) {
+                const result = document.exitFullscreen();
+                if (result && result.catch) {
+                    result.catch(function () {});
+                }
+            }
+            return;
+        }
+        const request = canvas.requestFullscreen || canvas.webkitRequestFullscreen;
+        if (request) {
+            try {
+                const result = request.call(canvas);
+                if (result && result.catch) {
+                    result.catch(function () {});
+                }
+            } catch (error) {
+                return;
+            }
+        }
+    }
+
+    canvas.addEventListener("dblclick", toggleFullscreen);
+    document.addEventListener("fullscreenchange", function () {
+        window.dispatchEvent(new Event("resize"));
+    });
+
     function touchDevice() {
         const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
         const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-        return mobile || coarse ? 1 : 0;
+        return mobile || coarse || navigator.maxTouchPoints > 0 ? 1 : 0;
     }
 
     function storageGet(keyPointer, keyLength, outputPointer, outputLength) {

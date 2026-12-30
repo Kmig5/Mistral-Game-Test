@@ -1,5 +1,6 @@
 use crate::consts::*;
 use crate::difficulty::Difficulty;
+use crate::display;
 use crate::particle::{spawn_burst, Particle};
 use crate::player::Player;
 use macroquad::prelude::*;
@@ -235,7 +236,7 @@ impl Boss {
     }
 
     pub fn draw(&self, cam_x: f32) {
-        let cx = self.center_x() - cam_x + SCREEN_WIDTH / 2.0;
+        let cx = self.center_x() - cam_x + display::world_width() / 2.0;
         let t = self.anim_frame as f32;
         let hurt = self.hurt_timer > 0;
         let dead = self.hp <= 0;

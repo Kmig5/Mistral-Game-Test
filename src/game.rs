@@ -94,7 +94,7 @@ impl Game {
             pickups: Vec::new(),
             boss: None,
             particles: Vec::new(),
-            cam_x: SCREEN_WIDTH / 2.0,
+            cam_x: display::world_width() / 2.0,
             frames: 0,
             level_frames: 0,
             total_frames: 0,
@@ -161,8 +161,8 @@ impl Game {
         let focus = self.players.iter().map(|p| p.center_x()).sum::<f32>()
             / self.players.len() as f32;
         self.cam_x = focus.clamp(
-            SCREEN_WIDTH / 2.0,
-            (def.width - SCREEN_WIDTH / 2.0).max(SCREEN_WIDTH / 2.0),
+            display::world_width() / 2.0,
+            (def.width - display::world_width() / 2.0).max(display::world_width() / 2.0),
         );
     }
 
@@ -228,7 +228,7 @@ impl Game {
             self.menu_index = (self.menu_index + 1) % count;
         }
         let (mouse_x, mouse_y) = mouse_position();
-        let mouse = display::pointer_to_design(vec2(mouse_x, mouse_y));
+        let mouse = display::pointer_to_ui(vec2(mouse_x, mouse_y));
         for i in 0..count {
             let rect = ui::menu_button_rect(i);
             if mouse.x >= rect.x
@@ -328,7 +328,7 @@ impl Game {
             self.settings_index = (self.settings_index + 1) % count;
         }
         let (mouse_x, mouse_y) = mouse_position();
-        let mouse = display::pointer_to_design(vec2(mouse_x, mouse_y));
+        let mouse = display::pointer_to_ui(vec2(mouse_x, mouse_y));
         for i in 0..count {
             let rect = ui::settings_button_rect(i);
             if mouse.x >= rect.x
@@ -394,9 +394,9 @@ impl Game {
         match self.screen {
             Screen::Title => {
                 let sw = self.level_width();
-                let span = (sw - SCREEN_WIDTH).max(1.0);
-                self.cam_x =
-                    SCREEN_WIDTH / 2.0 + span * 0.5 * (1.0 - (self.frames as f32 * 0.004).cos());
+                let span = (sw - display::world_width()).max(1.0);
+                self.cam_x = display::world_width() / 2.0
+                    + span * 0.5 * (1.0 - (self.frames as f32 * 0.004).cos());
                 self.update_home();
                 return;
             }
@@ -437,16 +437,16 @@ impl Game {
             Screen::Paused => {
                 if is_key_pressed(KeyCode::Escape)
                     || is_key_pressed(KeyCode::Back)
-                    || touch_pressed_in(ui::overlay_button_rect(0))
+                    || touch_pressed_in(ui::overlay_button_rect(0, 3))
                 {
                     self.screen = Screen::Playing;
                 } else if is_key_pressed(KeyCode::R)
-                    || touch_pressed_in(ui::overlay_button_rect(1))
+                    || touch_pressed_in(ui::overlay_button_rect(1, 3))
                 {
                     self.load_level(self.level_index);
                     self.screen = Screen::Playing;
                 } else if is_key_pressed(KeyCode::M)
-                    || touch_pressed_in(ui::overlay_button_rect(2))
+                    || touch_pressed_in(ui::overlay_button_rect(2, 3))
                 {
                     self.screen = Screen::Title;
                 }
@@ -455,13 +455,13 @@ impl Game {
             Screen::Dead => {
                 if is_key_pressed(KeyCode::R)
                     || confirm_pressed()
-                    || touch_pressed_in(ui::overlay_button_rect(0))
+                    || touch_pressed_in(ui::overlay_button_rect(0, 2))
                 {
                     self.load_level(self.level_index);
                     self.screen = Screen::Playing;
                 } else if is_key_pressed(KeyCode::M)
                     || is_key_pressed(KeyCode::Back)
-                    || touch_pressed_in(ui::overlay_button_rect(1))
+                    || touch_pressed_in(ui::overlay_button_rect(1, 2))
                 {
                     self.screen = Screen::Title;
                 }
@@ -479,11 +479,11 @@ impl Game {
             Screen::Victory => {
                 if confirm_pressed()
                     || is_key_pressed(KeyCode::M)
-                    || touch_pressed_in(ui::overlay_button_rect(0))
+                    || touch_pressed_in(ui::overlay_button_rect(0, 2))
                 {
                     self.screen = Screen::Title;
                 } else if is_key_pressed(KeyCode::R)
-                    || touch_pressed_in(ui::overlay_button_rect(1))
+                    || touch_pressed_in(ui::overlay_button_rect(1, 2))
                 {
                     self.start_game(self.coop, 0, false);
                 }
@@ -547,13 +547,13 @@ impl Game {
             }
         }
         self.cam_x = self.cam_x.clamp(
-            SCREEN_WIDTH / 2.0,
-            (stage_width - SCREEN_WIDTH / 2.0).max(SCREEN_WIDTH / 2.0),
+            display::world_width() / 2.0,
+            (stage_width - display::world_width() / 2.0).max(display::world_width() / 2.0),
         );
 
         if self.coop {
-            let left = self.cam_x - SCREEN_WIDTH / 2.0 + 24.0;
-            let right = self.cam_x + SCREEN_WIDTH / 2.0 - 24.0;
+            let left = self.cam_x - display::world_width() / 2.0 + 24.0;
+            let right = self.cam_x + display::world_width() / 2.0 - 24.0;
             for player in &mut self.players {
                 if player.center_x() < left {
                     player.x = left - player.width / 2.0;
@@ -752,7 +752,7 @@ impl Game {
 
     pub fn draw(&self) {
         clear_background(Color::new(0.02, 0.03, 0.06, 1.0));
-        display::set_design_camera();
+        display::set_world_camera();
         let cam = if self.shake > 0 && self.settings.screen_shake {
             self.cam_x + gen_range(-5.0, 5.0)
         } else {
@@ -791,6 +791,7 @@ impl Game {
             draw_particles(&self.particles, cam);
         }
 
+        display::set_ui_camera();
         match self.screen {
             Screen::Title => ui::draw_title(self),
             Screen::Map => ui::draw_map(self),
