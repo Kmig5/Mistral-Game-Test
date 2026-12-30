@@ -70,51 +70,51 @@ pub struct Sprites {
 
 impl Sprites {
     pub async fn load() -> Self {
-        let p_idle = SpriteSheet::load("lib/Swordsman/Idle.png", 128).await;
-        let p_run = SpriteSheet::load("lib/Swordsman/Run.png", 128).await;
-        let p_attack = SpriteSheet::load("lib/Swordsman/Attack_1.png", 128).await;
-        let p_hurt = SpriteSheet::load("lib/Swordsman/Hurt.png", 128).await;
-        let p_dead = SpriteSheet::load("lib/Swordsman/Dead.png", 128).await;
+        let p_idle = SpriteSheet::load("Swordsman/Idle.png", 128).await;
+        let p_run = SpriteSheet::load("Swordsman/Run.png", 128).await;
+        let p_attack = SpriteSheet::load("Swordsman/Attack_1.png", 128).await;
+        let p_hurt = SpriteSheet::load("Swordsman/Hurt.png", 128).await;
+        let p_dead = SpriteSheet::load("Swordsman/Dead.png", 128).await;
 
         let m = [
             MonsterSheets {
-                run: SpriteSheet::load("lib/Orc_Warrior/Run.png", 96).await,
-                attack: SpriteSheet::load("lib/Orc_Warrior/Attack_1.png", 96).await,
-                hurt: SpriteSheet::load("lib/Orc_Warrior/Hurt.png", 96).await,
-                dead: SpriteSheet::load("lib/Orc_Warrior/Dead.png", 96).await,
+                run: SpriteSheet::load("Orc_Warrior/Run.png", 96).await,
+                attack: SpriteSheet::load("Orc_Warrior/Attack_1.png", 96).await,
+                hurt: SpriteSheet::load("Orc_Warrior/Hurt.png", 96).await,
+                dead: SpriteSheet::load("Orc_Warrior/Dead.png", 96).await,
             },
             MonsterSheets {
-                run: SpriteSheet::load("lib/Orc_Berserk/Run.png", 96).await,
-                attack: SpriteSheet::load("lib/Orc_Berserk/Attack_1.png", 96).await,
-                hurt: SpriteSheet::load("lib/Orc_Berserk/Hurt.png", 96).await,
-                dead: SpriteSheet::load("lib/Orc_Berserk/Dead.png", 96).await,
+                run: SpriteSheet::load("Orc_Berserk/Run.png", 96).await,
+                attack: SpriteSheet::load("Orc_Berserk/Attack_1.png", 96).await,
+                hurt: SpriteSheet::load("Orc_Berserk/Hurt.png", 96).await,
+                dead: SpriteSheet::load("Orc_Berserk/Dead.png", 96).await,
             },
             MonsterSheets {
-                run: SpriteSheet::load("lib/Orc_Shaman/Run.png", 96).await,
-                attack: SpriteSheet::load("lib/Orc_Shaman/Attack_1.png", 96).await,
-                hurt: SpriteSheet::load("lib/Orc_Shaman/Hurt.png", 96).await,
-                dead: SpriteSheet::load("lib/Orc_Shaman/Dead.png", 96).await,
+                run: SpriteSheet::load("Orc_Shaman/Run.png", 96).await,
+                attack: SpriteSheet::load("Orc_Shaman/Attack_1.png", 96).await,
+                hurt: SpriteSheet::load("Orc_Shaman/Hurt.png", 96).await,
+                dead: SpriteSheet::load("Orc_Shaman/Dead.png", 96).await,
             },
             MonsterSheets {
-                run: SpriteSheet::load("lib/Archer/Run.png", 128).await,
-                attack: SpriteSheet::load("lib/Archer/Attack_1.png", 128).await,
-                hurt: SpriteSheet::load("lib/Archer/Hurt.png", 128).await,
-                dead: SpriteSheet::load("lib/Archer/Dead.png", 128).await,
+                run: SpriteSheet::load("Archer/Run.png", 128).await,
+                attack: SpriteSheet::load("Archer/Attack_1.png", 128).await,
+                hurt: SpriteSheet::load("Archer/Hurt.png", 128).await,
+                dead: SpriteSheet::load("Archer/Dead.png", 128).await,
             },
         ];
 
         let cities = [
             CityBg {
-                far: load_texture("lib/Background/City1/Bright/City1.png").await.unwrap(),
+                far: load_texture("Background/City1/Bright/City1.png").await.unwrap(),
             },
             CityBg {
-                far: load_texture("lib/Background/City2/Bright/City2.png").await.unwrap(),
+                far: load_texture("Background/City2/Bright/City2.png").await.unwrap(),
             },
             CityBg {
-                far: load_texture("lib/Background/City3/Bright/City3.png").await.unwrap(),
+                far: load_texture("Background/City3/Bright/City3.png").await.unwrap(),
             },
             CityBg {
-                far: load_texture("lib/Background/City4/Bright/City4.png").await.unwrap(),
+                far: load_texture("Background/City4/Bright/City4.png").await.unwrap(),
             },
         ];
 
