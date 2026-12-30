@@ -1,6 +1,7 @@
 use crate::consts::*;
 use crate::difficulty::Difficulty;
 use crate::display;
+use crate::entities::Projectile;
 use crate::particle::{spawn_burst, Particle};
 use crate::player::Player;
 use macroquad::prelude::*;
@@ -78,6 +79,9 @@ pub struct Boss {
     hurt_timer: u32,
     dead_timer: u32,
     difficulty: Difficulty,
+    phase: u8,
+    shot_cooldown: u32,
+    arena_center: f32,
 }
 
 impl Boss {
@@ -96,6 +100,9 @@ impl Boss {
             cooldown: 60,
             hurt_timer: 0,
             dead_timer: 0,
+            phase: 1,
+            shot_cooldown: 90,
+            arena_center: x,
         }
     }
 
@@ -114,12 +121,12 @@ impl Boss {
     pub fn max_hp(&self) -> i32 {
         self.kind.max_hp() + self.difficulty.boss_hp_bonus()
     }
-    pub fn rect(&self) -> Rect {
-        Rect::new(self.x, self.y(), self.width, self.height)
+    pub fn phase(&self) -> u8 {
+        self.phase
     }
 
-    pub fn hit(&mut self, from_x: f32) {
-        self.hit_with_damage(from_x, 1);
+    pub fn rect(&self) -> Rect {
+        Rect::new(self.x, self.y(), self.width, self.height)
     }
 
     pub fn hit_with_damage(&mut self, from_x: f32, amount: i32) {
@@ -127,6 +134,19 @@ impl Boss {
             return;
         }
         self.hp -= amount;
+        let previous_phase = self.phase;
+        let ratio = self.hp as f32 / self.max_hp() as f32;
+        self.phase = if ratio <= 0.34 {
+            3
+        } else if ratio <= 0.67 {
+            2
+        } else {
+            1
+        };
+        if self.phase != previous_phase {
+            self.shot_cooldown = 0;
+            self.cooldown = 0;
+        }
         self.hurt_timer = 10;
         let dir = if self.center_x() >= from_x { 1.0 } else { -1.0 };
         self.kb_vx = dir * 3.0;
@@ -136,12 +156,16 @@ impl Boss {
         &mut self,
         players: &mut [Player],
         particles: &mut Vec<Particle>,
+        projectiles: &mut Vec<Projectile>,
         stage_width: f32,
     ) -> bool {
         let mut slammed = false;
         self.anim_frame += 1.0;
         if self.cooldown > 0 {
             self.cooldown -= 1;
+        }
+        if self.shot_cooldown > 0 {
+            self.shot_cooldown -= 1;
         }
         if self.hurt_timer > 0 {
             self.hurt_timer -= 1;
@@ -187,6 +211,27 @@ impl Boss {
         let dir = if dx > 0.0 { 1.0 } else { -1.0 };
         let attack_range = 120.0;
 
+        if self.phase > 1 && self.shot_cooldown == 0 {
+            let count = if self.phase >= 3 { 5 } else { 3 };
+            let target = &players[target_index];
+            let dx = target.center_x() - self.center_x();
+            let dy = target.center_y() - (GROUND_Y - 60.0);
+            let base_angle = dy.atan2(dx);
+            for index in 0..count {
+                let spread = (index as f32 - (count - 1) as f32 / 2.0) * 0.25;
+                let angle = base_angle + spread;
+                projectiles.push(Projectile::new(
+                    self.center_x(),
+                    GROUND_Y - 60.0,
+                    angle.cos() * 4.0,
+                    angle.sin() * 4.0,
+                    1 + self.difficulty.damage_bonus,
+                    true,
+                ));
+            }
+            self.shot_cooldown = if self.phase >= 3 { 70 } else { 100 };
+        }
+
         if self.attack_timer > 0 {
             self.attack_timer -= 1;
             if self.attack_timer == SLAM_HIT {
@@ -215,22 +260,23 @@ impl Boss {
         }
 
         if adx > attack_range * 0.7 {
-            self.x += dir * (self.kind.speed() + self.difficulty.speed_bonus);
+            let phase_speed = 1.0 + (self.phase - 1) as f32 * 0.25;
+            self.x += dir * (self.kind.speed() + self.difficulty.speed_bonus) * phase_speed;
         }
         if adx < attack_range && self.cooldown == 0 {
             self.attack_timer = SLAM_WINDUP;
-            self.cooldown = SLAM_CD;
+            self.cooldown = (SLAM_CD as i32 - (self.phase as i32 - 1) * 20).max(60) as u32;
         }
         self.clamp_x(stage_width);
         slammed
     }
 
     fn clamp_x(&mut self, stage_width: f32) {
-        if self.x < 0.0 {
-            self.x = 0.0;
-        }
-        let max_x = stage_width - self.width;
-        if self.x > max_x {
+        let min_x = (self.arena_center - 220.0).max(0.0);
+        let max_x = (self.arena_center + 220.0).min(stage_width - self.width);
+        if self.x < min_x {
+            self.x = min_x;
+        } else if self.x > max_x {
             self.x = max_x;
         }
     }

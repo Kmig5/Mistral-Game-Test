@@ -1,18 +1,32 @@
-use crate::consts::{PLAYER_MAX_HP, PLAYER_SPECIAL_MAX};
+use crate::consts::PLAYER_SPECIAL_MAX;
 use crate::display;
 use crate::game::{Game, Screen};
-use crate::input::{self, ControlScheme, TouchAction, TouchDirection};
+use crate::input::{self, ControlAction, ControlScheme, TouchAction, TouchDirection};
+use crate::modes::GameMode;
 use crate::player::Player;
+use crate::profile::{CharacterKind, UpgradeKind};
 use crate::stage::LEVELS_PER_STAGE;
 use macroquad::prelude as mq;
 use macroquad::prelude::{Color, Rect, Vec2, GRAY, RED, WHITE, YELLOW};
 
-pub const MENU_ITEMS: [&str; 5] = [
+pub const MENU_ITEMS: [&str; 8] = [
     "JOUER SOLO",
     "JOUER EN COOP",
+    "MODES DE JEU",
     "CARTE DES NIVEAUX",
+    "PERSONNAGES",
+    "AMÉLIORATIONS",
     "MEILLEURS SCORES",
     "PARAMÈTRES",
+];
+
+pub const SETTINGS_ITEMS: [&str; 6] = [
+    "Secouer l'écran",
+    "Plein écran",
+    "Vibration",
+    "Friendly fire",
+    "Commandes",
+    "Retour",
 ];
 
 fn view_width() -> f32 {
@@ -233,16 +247,33 @@ fn menu_button_width() -> f32 {
     (view_width() * 0.72).clamp(220.0, 420.0).min(available)
 }
 
+fn menu_columns() -> usize {
+    if view_height() < 650.0 {
+        2
+    } else {
+        1
+    }
+}
+
+fn main_menu_button_width() -> f32 {
+    if menu_columns() == 2 {
+        ((view_width() - 36.0) / 2.0).clamp(120.0, 300.0)
+    } else {
+        menu_button_width()
+    }
+}
+
 fn menu_metrics() -> (f32, f32, f32) {
     let gap = 8.0;
+    let columns = menu_columns();
+    let rows = MENU_ITEMS.len().div_ceil(columns);
     let default_height = menu_button_height();
-    let available = (view_height() - 100.0).max(160.0);
-    let height = (((available - gap * (MENU_ITEMS.len() - 1) as f32) / MENU_ITEMS.len() as f32)
-        .min(default_height))
-    .max(32.0);
-    let total = height * MENU_ITEMS.len() as f32 + gap * (MENU_ITEMS.len() - 1) as f32;
-    let start = if view_height() < 500.0 {
-        90.0
+    let available = (view_height() - 170.0).max(160.0);
+    let height =
+        (((available - gap * (rows - 1) as f32) / rows as f32).min(default_height)).max(32.0);
+    let total = height * rows as f32 + gap * (rows - 1) as f32;
+    let start = if view_height() < 600.0 {
+        80.0
     } else {
         ((view_height() - total) / 2.0).max(100.0)
     };
@@ -251,28 +282,29 @@ fn menu_metrics() -> (f32, f32, f32) {
 
 pub fn menu_button_rect(index: usize) -> Rect {
     let (start, height, gap) = menu_metrics();
+    let columns = menu_columns();
+    let width = main_menu_button_width();
+    let total_width = width * columns as f32 + gap * (columns - 1) as f32;
+    let start_x = (view_width() - total_width) / 2.0;
+    let column = index % columns;
+    let row = index / columns;
     Rect::new(
-        (view_width() - menu_button_width()) / 2.0,
-        start + index as f32 * (height + gap),
-        menu_button_width(),
+        start_x + column as f32 * (width + gap),
+        start + row as f32 * (height + gap),
+        width,
         height,
     )
 }
 
-fn settings_button_height() -> f32 {
-    (52.0 / display::ui_scale()).max(44.0)
-}
-
-fn settings_metrics() -> (f32, f32, f32) {
-    let height = settings_button_height();
-    let gap = 16.0;
-    let total = height * 3.0 + gap * 2.0;
-    let start = ((view_height() - total) / 2.0).max(100.0);
-    (start, height, gap)
-}
-
-pub fn settings_button_rect(index: usize) -> Rect {
-    let (start, height, gap) = settings_metrics();
+pub fn option_button_rect(index: usize, count: usize) -> Rect {
+    let count = count.max(1);
+    let gap = 12.0;
+    let default_height = (48.0 / display::ui_scale()).max(44.0);
+    let available = (view_height() - 160.0).max(140.0);
+    let height =
+        (((available - gap * (count - 1) as f32) / count as f32).min(default_height)).max(28.0);
+    let total = height * count as f32 + gap * (count - 1) as f32;
+    let start = ((view_height() - total) / 2.0).max(70.0);
     let width = menu_button_width();
     Rect::new(
         (view_width() - width) / 2.0,
@@ -280,6 +312,10 @@ pub fn settings_button_rect(index: usize) -> Rect {
         width,
         height,
     )
+}
+
+pub fn settings_button_rect(index: usize) -> Rect {
+    option_button_rect(index, SETTINGS_ITEMS.len())
 }
 
 pub fn overlay_button_rect(index: usize, count: usize) -> Rect {
@@ -382,7 +418,7 @@ fn draw_player_hud(player: &Player, y: f32, label: &str) {
         };
         draw_text(label, 10.0, y + 6.0, 16.0, label_color);
     }
-    for i in 0..PLAYER_MAX_HP {
+    for i in 0..player.max_hp() {
         let filled = i < player.hp;
         let c = if filled {
             Color::new(0.9, 0.2, 0.3, 1.0)
@@ -464,6 +500,24 @@ pub fn draw_hud(game: &Game) {
         18.0,
         WHITE,
     );
+    let info = if game.mode == GameMode::Survival {
+        format!(
+            "Vague {} · {} pièces",
+            game.survival_wave, game.profile.coins
+        )
+    } else {
+        format!("{} · {} pièces", game.mode.name(), game.profile.coins)
+    };
+    draw_text(&info, 10.0, stage_y + 44.0, 12.0, YELLOW);
+    if game.coop && game.players.iter().any(|player| player.is_dead()) {
+        draw_text_center(
+            "Reste près de ton allié pour le ranimer",
+            view_width() / 2.0,
+            view_height() * 0.25,
+            16.0,
+            YELLOW,
+        );
+    }
     if let Some(b) = &game.boss {
         if b.is_alive() {
             let reserved = if input::touch_enabled() { 220.0 } else { 40.0 };
@@ -480,6 +534,7 @@ pub fn draw_hud(game: &Game) {
                 16.0,
                 Color::new(0.95, 0.8, 0.4, 1.0),
             );
+            draw_text(format!("Phase {}", b.phase()), bx, by + 20.0, 12.0, YELLOW);
         }
     }
 }
@@ -508,7 +563,7 @@ pub fn draw_overlay(game: &Game) {
                 20.0,
                 GRAY,
             );
-            let labels = ["Reprendre", "Recommencer", "Menu"];
+            let labels = ["Reprendre", "Recommencer", "Menu", "Checkpoint"];
             for (i, label) in labels.iter().enumerate() {
                 draw_button(overlay_button_rect(i, labels.len()), label, false);
             }
@@ -535,7 +590,7 @@ pub fn draw_overlay(game: &Game) {
                 20.0,
                 WHITE,
             );
-            let labels = ["Réessayer", "Menu"];
+            let labels = ["Réessayer", "Checkpoint", "Menu"];
             for (i, label) in labels.iter().enumerate() {
                 draw_button(overlay_button_rect(i, labels.len()), label, false);
             }
@@ -647,7 +702,7 @@ pub fn draw_title(game: &Game) {
     );
     let (menu_start, _, _) = menu_metrics();
     let compact = view_height() < 600.0;
-    let show_details = view_height() >= 500.0;
+    let show_details = view_height() >= 650.0;
     let title_y = if compact {
         (menu_start - 88.0).max(12.0)
     } else {
@@ -835,6 +890,15 @@ pub fn draw_scores(game: &Game) {
             );
         }
     }
+    if let Some(score) = game.survival_scores.first() {
+        draw_text_center(
+            &format!("Survival : vague {}", *score as u32),
+            view_width() / 2.0,
+            view_height() * 0.65,
+            20.0,
+            YELLOW,
+        );
+    }
     draw_button(back_button_rect(), "Retour", false);
 }
 
@@ -849,7 +913,7 @@ pub fn draw_settings(game: &Game) {
     draw_text_center(
         "PARAMÈTRES",
         view_width() / 2.0,
-        60.0,
+        25.0,
         36.0,
         Color::new(0.95, 0.8, 0.4, 1.0),
     );
@@ -870,6 +934,19 @@ pub fn draw_settings(game: &Game) {
                 "OFF"
             }
         ),
+        format!(
+            "Vibration : {}",
+            if game.settings.vibration { "ON" } else { "OFF" }
+        ),
+        format!(
+            "Friendly fire : {}",
+            if game.settings.friendly_fire {
+                "ON"
+            } else {
+                "OFF"
+            }
+        ),
+        "Commandes".to_string(),
         "Retour".to_string(),
     ];
     for (i, label) in labels.iter().enumerate() {
@@ -880,6 +957,160 @@ pub fn draw_settings(game: &Game) {
         view_width() / 2.0,
         view_height() - 40.0,
         18.0,
+        GRAY,
+    );
+}
+
+fn draw_submenu_title(title: &str) {
+    draw_rectangle(
+        0.0,
+        0.0,
+        view_width(),
+        view_height(),
+        Color::new(0.02, 0.03, 0.06, 0.88),
+    );
+    draw_text_center(
+        title,
+        view_width() / 2.0,
+        25.0,
+        34.0,
+        Color::new(0.95, 0.8, 0.4, 1.0),
+    );
+}
+
+pub fn draw_modes(game: &Game) {
+    draw_submenu_title("MODES DE JEU");
+    let labels = [
+        "Campagne",
+        "Survival",
+        "Speedrun",
+        "Défi quotidien",
+        "Éditeur",
+        "Retour",
+    ];
+    for (index, label) in labels.iter().enumerate() {
+        draw_button(
+            option_button_rect(index, labels.len()),
+            label,
+            index == game.submenu_index,
+        );
+    }
+    if game.submenu_index < GameMode::ALL.len() {
+        draw_text_center(
+            GameMode::ALL[game.submenu_index].description(),
+            view_width() / 2.0,
+            view_height() - 55.0,
+            16.0,
+            GRAY,
+        );
+    }
+}
+
+pub fn draw_characters(game: &Game) {
+    draw_submenu_title(&format!("PERSONNAGES · {} PIÈCES", game.profile.coins));
+    let mut labels = Vec::new();
+    for character in CharacterKind::ALL {
+        let label = if game.profile.is_unlocked(character) {
+            if game.profile.character == character {
+                format!("{} · CHOISI", character.name())
+            } else {
+                format!("{} · CHOISIR", character.name())
+            }
+        } else {
+            format!("{} · {} PIÈCES", character.name(), character.unlock_cost())
+        };
+        labels.push(label);
+    }
+    labels.push("Retour".to_string());
+    for (index, label) in labels.iter().enumerate() {
+        draw_button(
+            option_button_rect(index, labels.len()),
+            label,
+            index == game.submenu_index,
+        );
+    }
+}
+
+pub fn draw_upgrades(game: &Game) {
+    draw_submenu_title(&format!("AMÉLIORATIONS · {} PIÈCES", game.profile.coins));
+    let mut labels = Vec::new();
+    for kind in UpgradeKind::ALL {
+        let level = game.profile.upgrades.level(kind);
+        let label = if level >= 3 {
+            format!("{} · NIVEAU MAX", kind.name())
+        } else {
+            format!(
+                "{} · NIVEAU {} · {} PIÈCES",
+                kind.name(),
+                level,
+                game.profile.upgrades.cost(kind)
+            )
+        };
+        labels.push(label);
+    }
+    labels.push("Retour".to_string());
+    for (index, label) in labels.iter().enumerate() {
+        draw_button(
+            option_button_rect(index, labels.len()),
+            label,
+            index == game.submenu_index,
+        );
+    }
+}
+
+pub fn draw_controls(game: &Game) {
+    draw_submenu_title("COMMANDES");
+    let names = ["Gauche", "Droite", "Saut", "Attaque", "Onde"];
+    let mut labels = Vec::new();
+    for (index, action) in ControlAction::ALL.iter().enumerate() {
+        let binding = match action {
+            ControlAction::Left => game.settings.controls.left,
+            ControlAction::Right => game.settings.controls.right,
+            ControlAction::Jump => game.settings.controls.jump,
+            ControlAction::Attack => game.settings.controls.attack,
+            ControlAction::Special => game.settings.controls.special,
+        };
+        labels.push(format!("{} : {}", names[index], binding.name()));
+    }
+    labels.push("Retour".to_string());
+    for (index, label) in labels.iter().enumerate() {
+        draw_button(
+            option_button_rect(index, labels.len()),
+            label,
+            index == game.submenu_index,
+        );
+    }
+    draw_text_center(
+        "Entrée ou clic pour changer la touche",
+        view_width() / 2.0,
+        view_height() - 45.0,
+        16.0,
+        GRAY,
+    );
+}
+
+pub fn draw_editor(game: &Game) {
+    draw_submenu_title("ÉDITEUR PROCÉDURAL");
+    draw_text_center(
+        &format!("Graine : {}", game.editor_seed),
+        view_width() / 2.0,
+        view_height() * 0.18,
+        24.0,
+        WHITE,
+    );
+    let labels = ["Générer", "Jouer", "Retour"];
+    for (index, label) in labels.iter().enumerate() {
+        draw_button(
+            option_button_rect(index, labels.len()),
+            label,
+            index == game.submenu_index,
+        );
+    }
+    draw_text_center(
+        "Gauche/droite pour changer la graine",
+        view_width() / 2.0,
+        view_height() - 45.0,
+        16.0,
         GRAY,
     );
 }

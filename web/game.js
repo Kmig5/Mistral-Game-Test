@@ -115,6 +115,16 @@
         }
     }, { once: true });
 
+    function dailySeed() {
+        return Math.floor(Date.now() / 86400000);
+    }
+
+    function vibrate(duration) {
+        if (navigator.vibrate) {
+            navigator.vibrate(duration);
+        }
+    }
+
     function storageGet(keyPointer, keyLength, outputPointer, outputLength) {
         try {
             const key = UTF8ToString(keyPointer, keyLength);
@@ -148,6 +158,8 @@
         version: 1,
         register_plugin: function (imports) {
             imports.env.erica_gaz_touch_device = touchDevice;
+            imports.env.erica_gaz_daily_seed = dailySeed;
+            imports.env.erica_gaz_vibrate = vibrate;
             imports.env.erica_gaz_storage_get = storageGet;
             imports.env.erica_gaz_storage_set = storageSet;
         }

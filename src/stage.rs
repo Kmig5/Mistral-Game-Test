@@ -105,15 +105,34 @@ pub fn stages() -> Vec<StageDef> {
 }
 
 pub fn generate_levels(stages: &[StageDef]) -> Vec<LevelDef> {
+    generate_levels_seeded(stages, 0)
+}
+
+pub fn generate_levels_seeded(stages: &[StageDef], seed: u64) -> Vec<LevelDef> {
     let mut levels = Vec::new();
+    let mut random = seed.max(1);
     for (stage_index, stage) in stages.iter().enumerate() {
         for level_index in 0..LEVELS_PER_STAGE {
             let difficulty = Difficulty::for_level(stage_index, level_index);
             let is_boss = level_index == LEVELS_PER_STAGE - 1;
-            let background_repeats = 2 + (level_index % 3);
-            let width = background_repeats as f32 * 900.0
-                + stage_index as f32 * 300.0
-                + if is_boss { 450.0 } else { 0.0 };
+            let (background_repeats, width) = if seed == 0 {
+                let repeats = 2 + (level_index % 3);
+                let width = repeats as f32 * 900.0
+                    + stage_index as f32 * 300.0
+                    + if is_boss { 450.0 } else { 0.0 };
+                (repeats, width)
+            } else {
+                random = random
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                let variation = (random % 7) as usize;
+                let repeats = 2 + ((level_index + variation) % 3);
+                let width = repeats as f32 * 900.0
+                    + stage_index as f32 * 300.0
+                    + variation as f32 * 140.0
+                    + if is_boss { 450.0 } else { 0.0 };
+                (repeats, width)
+            };
             let waves = if is_boss {
                 Vec::new()
             } else {
@@ -124,6 +143,12 @@ pub fn generate_levels(stages: &[StageDef]) -> Vec<LevelDef> {
                     let trigger_x = 220.0
                         + wave_index as f32 * ((width - 360.0) / count as f32);
                     let mut monsters = base.monsters.clone();
+                    if seed != 0 && !monsters.is_empty() {
+                        random = random
+                            .wrapping_mul(6_364_136_223_846_793_005)
+                            .wrapping_add(1_442_695_040_888_963_407);
+                        monsters[0] = MonsterKind::ALL[(random as usize) % MonsterKind::ALL.len()];
+                    }
                     if difficulty.index >= 12 && monsters.len() < 3 {
                         monsters.push(base.monsters[0]);
                     }
@@ -180,6 +205,19 @@ mod tests {
         assert!(longest >= 3600.0);
         assert!(levels[0].width < levels[2].width);
         assert!(levels.iter().all(|level| level.background_repeats >= 2));
+    }
+
+    #[test]
+    fn seeded_levels_are_deterministic_and_varied() {
+        let stage_defs = stages();
+        let first = generate_levels_seeded(&stage_defs, 42);
+        let second = generate_levels_seeded(&stage_defs, 42);
+        let different = generate_levels_seeded(&stage_defs, 43);
+        assert_eq!(first[0].width, second[0].width);
+        assert!(first
+            .iter()
+            .zip(different.iter())
+            .any(|(a, b)| a.width != b.width));
     }
 
     #[test]

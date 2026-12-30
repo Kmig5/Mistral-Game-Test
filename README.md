@@ -19,6 +19,12 @@ Le site utilise les boutons virtuels sur mobile et le clavier sur PC. La progres
 
 Ouvre le site dans Chrome ou Safari, puis choisis **Installer l'application** ou **Ajouter à l'écran d'accueil**. La PWA s'ouvre en mode standalone, sans les onglets du navigateur, et son service worker met en cache les ressources pour rejouer hors ligne après le premier chargement. Le premier toucher mobile demande le plein écran immersif lorsque le navigateur le permet.
 
+### Modes et progression
+
+Le menu principal donne accès aux personnages, aux améliorations et aux modes Campaign, Survival, Speedrun et Défi quotidien. Les pièces et les débloquages sont sauvegardés dans le profil. En coop, restez près d’un allié tombé pour le ranimer ; le friendly fire est désactivable dans les paramètres.
+
+Utilisez **C** pour revenir au checkpoint et **R** pour recommencer le niveau. Les commandes peuvent être changées dans **Paramètres → Commandes**. Le mode **Éditeur** permet de choisir une graine, de générer un parcours procédural et de le jouer.
+
 ### Sous Windows avec VS Code
 
 Ouvre **Terminal → New Terminal → PowerShell**, puis lance :

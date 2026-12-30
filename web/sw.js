@@ -1,4 +1,4 @@
-const CACHE_NAME = "ombre-eleveur-v1";
+const CACHE_NAME = "ombre-eleveur-v2";
 const CORE_ASSETS = [
     "./",
     "./index.html",
