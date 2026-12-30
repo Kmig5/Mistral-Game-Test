@@ -122,10 +122,14 @@ impl Boss {
     }
 
     pub fn hit(&mut self, from_x: f32) {
+        self.hit_with_damage(from_x, 1);
+    }
+
+    pub fn hit_with_damage(&mut self, from_x: f32, amount: i32) {
         if self.hp <= 0 {
             return;
         }
-        self.hp -= 1;
+        self.hp -= amount;
         self.hurt_timer = 10;
         let dir = if self.center_x() >= from_x { 1.0 } else { -1.0 };
         self.kb_vx = dir * 3.0;
@@ -133,11 +137,10 @@ impl Boss {
 
     pub fn update(
         &mut self,
-        player: &mut Player,
+        players: &mut [Player],
         particles: &mut Vec<Particle>,
         stage_width: f32,
     ) -> bool {
-        // retourne true si un slam vient de frapper (pour le screen shake)
         let mut slammed = false;
         self.anim_frame += 1.0;
         if self.cooldown > 0 {
@@ -161,7 +164,27 @@ impl Boss {
             return false;
         }
 
-        let dx = player.center_x() - self.center_x();
+        let mut target_index = None;
+        let mut best_distance = f32::INFINITY;
+        for (i, player) in players.iter().enumerate() {
+            if player.is_dead() {
+                continue;
+            }
+            let distance = (player.center_x() - self.center_x()).abs();
+            if distance < best_distance {
+                best_distance = distance;
+                target_index = Some(i);
+            }
+        }
+        let target_index = match target_index {
+            Some(index) => index,
+            None => {
+                self.clamp_x(stage_width);
+                return false;
+            }
+        };
+
+        let dx = players[target_index].center_x() - self.center_x();
         let adx = dx.abs();
         self.facing_right = dx > 0.0;
         let dir = if dx > 0.0 { 1.0 } else { -1.0 };
@@ -169,8 +192,8 @@ impl Boss {
 
         if self.attack_timer > 0 {
             self.attack_timer -= 1;
-            if self.attack_timer == SLAM_HIT && adx < SLAM_RADIUS {
-                player.take_damage(self.center_x(), BOSS_DAMAGE);
+            if self.attack_timer == SLAM_HIT {
+                slammed = true;
                 spawn_burst(
                     particles,
                     self.center_x(),
@@ -178,7 +201,14 @@ impl Boss {
                     Color::new(0.9, 0.5, 0.3, 1.0),
                     18,
                 );
-                slammed = true;
+                for player in players.iter_mut() {
+                    if player.is_dead() || player.is_airborne() {
+                        continue;
+                    }
+                    if (player.center_x() - self.center_x()).abs() < SLAM_RADIUS {
+                        player.take_damage(self.center_x(), BOSS_DAMAGE);
+                    }
+                }
             }
             self.clamp_x(stage_width);
             return slammed;

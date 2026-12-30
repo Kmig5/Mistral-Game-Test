@@ -54,7 +54,7 @@ fn stats(kind: MonsterKind) -> Stats {
             hp: 2,
             speed: 2.3,
             damage: 1,
-                attack_range: 56.0,
+            attack_range: 56.0,
             attack_dur: 16,
             attack_cd: 55,
             shoot_cd: 0,
@@ -137,10 +137,14 @@ impl Monster {
     }
 
     pub fn hit(&mut self, from_x: f32) {
+        self.hit_with_damage(from_x, 1);
+    }
+
+    pub fn hit_with_damage(&mut self, from_x: f32, amount: i32) {
         if self.hp <= 0 {
             return;
         }
-        self.hp -= 1;
+        self.hp -= amount;
         self.hurt_timer = HIT_STUN;
         let dir = if self.center_x() >= from_x { 1.0 } else { -1.0 };
         self.kb_vx = dir * KNOCKBACK;
@@ -148,7 +152,7 @@ impl Monster {
 
     pub fn update(
         &mut self,
-        player: &mut Player,
+        players: &mut [Player],
         projectiles: &mut Vec<Projectile>,
         stage_width: f32,
     ) {
@@ -168,7 +172,6 @@ impl Monster {
             return;
         }
 
-        // knockback
         self.x += self.kb_vx;
         self.kb_vx *= 0.82;
         if self.kb_vx.abs() < 0.1 {
@@ -180,6 +183,27 @@ impl Monster {
             return;
         }
 
+        let mut target_index = None;
+        let mut best_distance = f32::INFINITY;
+        for (i, player) in players.iter().enumerate() {
+            if player.is_dead() {
+                continue;
+            }
+            let distance = (player.center_x() - self.center_x()).abs();
+            if distance < best_distance {
+                best_distance = distance;
+                target_index = Some(i);
+            }
+        }
+        let target_index = match target_index {
+            Some(index) => index,
+            None => {
+                self.clamp_x(stage_width);
+                return;
+            }
+        };
+        let player = &mut players[target_index];
+
         let s = stats(self.kind);
         let dx = player.center_x() - self.center_x();
         let adx = dx.abs();
@@ -188,16 +212,19 @@ impl Monster {
 
         if s.speed > 0.0 || self.kind.is_ranged() {
             if self.kind.is_ranged() {
-                // Monstre à distance : garde ses distances et tire.
                 if adx < s.keep * 0.7 {
-                    self.x -= dir * s.speed; // recule
+                    self.x -= dir * s.speed;
                 } else if adx > s.keep * 1.25 {
-                    self.x += dir * s.speed; // approche
+                    self.x += dir * s.speed;
                 }
                 if self.cooldown == 0 && adx < s.keep * 1.6 && adx > 50.0 {
                     let px = self.center_x();
                     let py = GROUND_Y - 46.0;
-                    let target_y = player.y() + player.height * 0.4;
+                    let target_y = if self.kind == MonsterKind::Archer {
+                        GROUND_Y - 46.0
+                    } else {
+                        player.y() + player.height * 0.4
+                    };
                     let dy = target_y - py;
                     let dist = (dx * dx + dy * dy).sqrt().max(1.0);
                     let vx = dx / dist * s.proj_speed;
@@ -214,10 +241,11 @@ impl Monster {
                     self.attack_timer = s.attack_dur;
                 }
             } else {
-                // Monstre au contact : avance puis attaque.
                 if self.attack_timer > 0 {
-                    // pendant l'attaque on ne bouge pas
-                    if self.attack_timer == s.attack_dur / 2 && adx < s.attack_range + 24.0 {
+                    if self.attack_timer == s.attack_dur / 2
+                        && adx < s.attack_range + 24.0
+                        && !player.is_airborne()
+                    {
                         player.take_damage(self.center_x(), s.damage);
                     }
                 } else {
@@ -289,13 +317,20 @@ impl Monster {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum ProjectileKind {
+    Arrow,
+    Magic,
+    SwordWave,
+}
+
 pub struct Projectile {
     pub x: f32,
     pub y: f32,
     vx: f32,
     vy: f32,
     damage: i32,
-    magic: bool,
+    kind: ProjectileKind,
     life: u32,
 }
 
@@ -307,42 +342,114 @@ impl Projectile {
             vx,
             vy,
             damage,
-            magic,
+            kind: if magic { ProjectileKind::Magic } else { ProjectileKind::Arrow },
             life: 240,
         }
     }
 
-    /// Retourne false si le projectil doit être supprimé.
-    pub fn update(&mut self, player: &mut Player) -> bool {
+    pub fn sword_wave(x: f32, y: f32, vx: f32, damage: i32) -> Self {
+        Self {
+            x,
+            y,
+            vx,
+            vy: 0.0,
+            damage,
+            kind: ProjectileKind::SwordWave,
+            life: PLAYER_SPECIAL_LIFE,
+        }
+    }
+
+    pub fn advance(&mut self) {
         self.x += self.vx;
         self.y += self.vy;
         if self.life > 0 {
             self.life -= 1;
         }
-        let pr = Rect::new(player.x, player.y(), player.width, player.height);
-        let pr2 = Rect::new(self.x - 6.0, self.y - 6.0, 12.0, 12.0);
-        if rects_overlap(&pr, &pr2) {
-            player.take_damage(self.x, self.damage);
-            return false;
+    }
+
+    pub fn rect(&self) -> Rect {
+        let radius = if self.kind == ProjectileKind::SwordWave {
+            14.0
+        } else {
+            6.0
+        };
+        Rect::new(self.x - radius, self.y - radius, radius * 2.0, radius * 2.0)
+    }
+
+    pub fn damage(&self) -> i32 {
+        self.damage
+    }
+
+    pub fn is_alive(&self) -> bool {
+        self.life > 0
+            && self.x > -60.0
+            && self.x < 100000.0
+            && self.y > -60.0
+            && self.y < SCREEN_HEIGHT + 80.0
+    }
+
+    pub fn update(&mut self, players: &mut [Player]) -> bool {
+        self.advance();
+        if self.kind == ProjectileKind::SwordWave {
+            return self.is_alive();
         }
-        self.life > 0 && self.x > -60.0 && self.x < 100000.0 && self.y > -60.0
+        let projectile_rect = self.rect();
+        for player in players.iter_mut() {
+            if player.is_dead() {
+                continue;
+            }
+            let player_rect = Rect::new(player.x, player.y(), player.width, player.height);
+            if rects_overlap(&player_rect, &projectile_rect) {
+                player.take_damage(self.x, self.damage);
+                return false;
+            }
+        }
+        self.is_alive()
     }
 
     pub fn draw(&self, cam_x: f32) {
         let sx = self.x - cam_x + SCREEN_WIDTH / 2.0;
-        if self.magic {
-            draw_circle(sx, self.y, 7.0, Color::new(0.7, 0.4, 1.0, 0.9));
-            draw_circle(sx, self.y, 3.5, Color::new(0.95, 0.85, 1.0, 1.0));
-        } else {
-            // flèche
-            let dir = if self.vx >= 0.0 { 1.0 } else { -1.0 };
-            draw_line(sx - 10.0 * dir, self.y, sx + 10.0 * dir, self.y, 3.0, Color::new(0.8, 0.7, 0.5, 1.0));
-            draw_triangle(
-                Vec2::new(sx + 10.0 * dir, self.y),
-                Vec2::new(sx + 4.0 * dir, self.y - 4.0),
-                Vec2::new(sx + 4.0 * dir, self.y + 4.0),
-                Color::new(0.9, 0.85, 0.7, 1.0),
-            );
+        match self.kind {
+            ProjectileKind::Magic => {
+                draw_circle(sx, self.y, 7.0, Color::new(0.7, 0.4, 1.0, 0.9));
+                draw_circle(sx, self.y, 3.5, Color::new(0.95, 0.85, 1.0, 1.0));
+            }
+            ProjectileKind::Arrow => {
+                let dir = if self.vx >= 0.0 { 1.0 } else { -1.0 };
+                draw_line(
+                    sx - 10.0 * dir,
+                    self.y,
+                    sx + 10.0 * dir,
+                    self.y,
+                    3.0,
+                    Color::new(0.8, 0.7, 0.5, 1.0),
+                );
+                draw_triangle(
+                    Vec2::new(sx + 10.0 * dir, self.y),
+                    Vec2::new(sx + 4.0 * dir, self.y - 4.0),
+                    Vec2::new(sx + 4.0 * dir, self.y + 4.0),
+                    Color::new(0.9, 0.85, 0.7, 1.0),
+                );
+            }
+            ProjectileKind::SwordWave => {
+                let dir = if self.vx >= 0.0 { 1.0 } else { -1.0 };
+                draw_circle(sx, self.y, 16.0, Color::new(0.25, 0.65, 1.0, 0.25));
+                draw_circle(sx, self.y, 9.0, Color::new(0.95, 0.8, 0.25, 0.9));
+                draw_line(
+                    sx - 20.0 * dir,
+                    self.y,
+                    sx + 20.0 * dir,
+                    self.y,
+                    3.0,
+                    Color::new(0.85, 0.95, 1.0, 1.0),
+                );
+                draw_triangle(
+                    Vec2::new(sx + 20.0 * dir, self.y),
+                    Vec2::new(sx + 10.0 * dir, self.y - 6.0),
+                    Vec2::new(sx + 10.0 * dir, self.y + 6.0),
+                    Color::new(0.95, 0.9, 0.55, 1.0),
+                );
+            }
         }
     }
 }
@@ -364,10 +471,9 @@ impl Pickup {
         }
     }
 
-    /// Retourne true si le joueur vient de le ramasser.
     pub fn update(&mut self, player: &Player) -> bool {
         self.anim += 0.1;
-        if self.taken {
+        if self.taken || player.is_dead() {
             return false;
         }
         let pr = Rect::new(player.x, player.y(), player.width, player.height);
@@ -386,7 +492,6 @@ impl Pickup {
         let sx = self.x - cam_x + SCREEN_WIDTH / 2.0;
         let bounce = self.anim.sin() * 4.0;
         let y = self.y + bounce;
-        // orbe de vie luisant
         draw_circle(sx, y, 13.0, Color::new(0.2, 0.9, 0.4, 0.25));
         draw_circle(sx, y, 9.0, Color::new(0.3, 0.95, 0.5, 0.9));
         draw_rectangle(sx - 2.0, y - 6.0, 4.0, 12.0, WHITE);
