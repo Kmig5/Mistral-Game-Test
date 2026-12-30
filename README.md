@@ -23,4 +23,4 @@ Ouvre **Terminal → New Terminal → PowerShell**, puis lance :
 .\web\test-web.ps1 -Serve
 ```
 
-Le script compile le WebAssembly, remplit automatiquement `dist`, puis lance un serveur local uniquement sur `127.0.0.1`, port 8000. Sans `-Serve`, il prépare seulement `dist`. Rust/rustup sont nécessaires ; Python est nécessaire avec `-Serve`.
+Le script compile le WebAssembly, remplit automatiquement `dist`, puis lance un serveur local uniquement sur `127.0.0.1`, port 8000. Sans `-Serve`, il prépare seulement `dist`. Rust/rustup sont nécessaires ; le serveur utilise .NET/PowerShell, sans Python ni Node.
