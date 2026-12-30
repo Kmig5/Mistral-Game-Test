@@ -21,6 +21,7 @@ use sprites::Sprites;
 #[macroquad::main("L'Ombre d'Éleveur")]
 async fn main() {
     simulate_mouse_with_touch(false);
+    set_pc_assets_folder("lib");
     let sprites = Sprites::load().await;
     let mut game = Game::new(sprites);
     loop {
