@@ -1,7 +1,16 @@
 use crate::consts::{PLAYER_MAX_HP, PLAYER_SPECIAL_MAX, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::game::{Game, Screen};
 use crate::player::Player;
+use crate::stage::LEVELS_PER_STAGE;
 use macroquad::prelude::*;
+
+pub const MENU_ITEMS: [&str; 5] = [
+    "JOUER SOLO",
+    "JOUER EN COOP",
+    "CARTE DES NIVEAUX",
+    "MEILLEURS SCORES",
+    "PARAMÈTRES",
+];
 
 fn format_time(t: f32) -> String {
     let mins = (t / 60.0) as i32;
@@ -28,6 +37,38 @@ fn draw_heart(cx: f32, cy: f32, size: f32, color: Color) {
         Vec2::new(cx, cy + r * 1.35),
         color,
     );
+}
+
+fn draw_button(rect: Rect, label: &str, selected: bool) {
+    let fill = if selected {
+        Color::new(0.85, 0.65, 0.2, 0.95)
+    } else {
+        Color::new(0.08, 0.1, 0.16, 0.92)
+    };
+    draw_rectangle(rect.x, rect.y, rect.w, rect.h, fill);
+    let text_color = if selected {
+        Color::new(0.05, 0.05, 0.08, 1.0)
+    } else {
+        WHITE
+    };
+    draw_text_center(label, rect.x + rect.w / 2.0, rect.y + 13.0, 20.0, text_color);
+}
+
+pub fn menu_button_rect(index: usize) -> Rect {
+    Rect::new(250.0, 205.0 + index as f32 * 58.0, 300.0, 44.0)
+}
+
+pub fn settings_button_rect(index: usize) -> Rect {
+    Rect::new(250.0, 220.0 + index as f32 * 64.0, 300.0, 48.0)
+}
+
+fn map_node_rect(stage: usize, level: usize) -> Rect {
+    Rect::new(
+        100.0 + level as f32 * 62.0,
+        90.0 + stage as f32 * 125.0,
+        52.0,
+        52.0,
+    )
 }
 
 fn draw_player_hud(player: &Player, y: f32, label: &str) {
@@ -94,22 +135,31 @@ pub fn draw_hud(game: &Game) {
         draw_player_hud(player, 30.0, "");
     }
 
-    let stage = &game.stages[game.stage_index];
+    let level = &game.levels[game.level_index];
+    let stage = &game.stages[level.stage_index];
     let stage_y = if game.coop { 124.0 } else { 64.0 };
     draw_text(
         &format!(
-            "Stage {}/{} — {}",
-            game.stage_index + 1,
-            game.stages.len(),
+            "Stage {} · Niveau {}/{} — {}",
+            level.stage_index + 1,
+            level.level_index + 1,
+            LEVELS_PER_STAGE,
             stage.name
         ),
         10.0,
         stage_y,
-        18.0,
+        16.0,
         WHITE,
     );
     draw_text(
-        &format!("Temps : {}", format_time(game.stage_frames as f32 / 60.0)),
+        &format!("Difficulté : {}", level.difficulty.label),
+        10.0,
+        stage_y + 22.0,
+        14.0,
+        GRAY,
+    );
+    draw_text(
+        &format!("Temps : {}", format_time(game.level_frames as f32 / 60.0)),
         SCREEN_WIDTH - 150.0,
         30.0,
         18.0,
@@ -164,62 +214,273 @@ pub fn draw_overlay(game: &Game) {
                 WHITE,
             );
         }
+        Screen::LevelComplete => {
+            draw_rectangle(0.0, 0.0, SCREEN_WIDTH, SCREEN_HEIGHT, Color::new(0.0, 0.0, 0.0, 0.55));
+            draw_text_center(
+                "NIVEAU TERMINÉ",
+                SCREEN_WIDTH / 2.0,
+                240.0,
+                42.0,
+                Color::new(0.95, 0.8, 0.4, 1.0),
+            );
+            let next = game.level_index + 1;
+            if next < game.levels.len() {
+                let next_level = &game.levels[next];
+                let next_stage = &game.stages[next_level.stage_index];
+                draw_text_center(
+                    &format!(
+                        "Prochain : {} · Niveau {}",
+                        next_stage.name,
+                        next_level.level_index + 1
+                    ),
+                    SCREEN_WIDTH / 2.0,
+                    300.0,
+                    22.0,
+                    WHITE,
+                );
+            } else {
+                draw_text_center(
+                    "Dernier boss vaincu !",
+                    SCREEN_WIDTH / 2.0,
+                    300.0,
+                    22.0,
+                    WHITE,
+                );
+            }
+            draw_text_center(
+                "Transition automatique…",
+                SCREEN_WIDTH / 2.0,
+                350.0,
+                18.0,
+                GRAY,
+            );
+        }
+        Screen::Victory => {
+            draw_rectangle(0.0, 0.0, SCREEN_WIDTH, SCREEN_HEIGHT, Color::new(0.0, 0.0, 0.0, 0.7));
+            draw_text_center(
+                "MISSION ACCOMPLIE",
+                SCREEN_WIDTH / 2.0,
+                200.0,
+                44.0,
+                Color::new(0.95, 0.8, 0.4, 1.0),
+            );
+            draw_text_center(
+                &format!("Temps total : {}", format_time(game.total_frames as f32 / 60.0)),
+                SCREEN_WIDTH / 2.0,
+                270.0,
+                24.0,
+                WHITE,
+            );
+            if game.new_record {
+                draw_text_center(
+                    "NOUVEAU RECORD !",
+                    SCREEN_WIDTH / 2.0,
+                    320.0,
+                    24.0,
+                    YELLOW,
+                );
+            }
+            draw_text_center(
+                "Entrée : menu   R : rejouer",
+                SCREEN_WIDTH / 2.0,
+                400.0,
+                20.0,
+                WHITE,
+            );
+        }
         _ => {}
     }
 }
 
 pub fn draw_title(game: &Game) {
-    draw_rectangle(0.0, 0.0, SCREEN_WIDTH, SCREEN_HEIGHT, Color::new(0.02, 0.03, 0.06, 0.55));
+    draw_rectangle(0.0, 0.0, SCREEN_WIDTH, SCREEN_HEIGHT, Color::new(0.02, 0.03, 0.06, 0.78));
     draw_text_center(
-        "L'Ombre d'Éleveur",
+        "L'OMBRE D'ÉLEVEUR",
         SCREEN_WIDTH / 2.0,
-        130.0,
-        52.0,
+        65.0,
+        46.0,
         Color::new(0.95, 0.8, 0.4, 1.0),
     );
     draw_text_center(
-        "un side-scroll sombre — Rust / macroquad",
+        "30 NIVEAUX · 3 STAGES · 3 BOSS",
         SCREEN_WIDTH / 2.0,
-        180.0,
+        120.0,
         20.0,
         WHITE,
     );
     draw_text_center(
-        "Entrée : solo        2 : coopératif local",
+        &format!(
+            "Progression : {}/30",
+            game.completed_mask.count_ones() as usize
+        ),
         SCREEN_WIDTH / 2.0,
-        240.0,
-        24.0,
-        Color::new(0.95, 0.8, 0.4, 1.0),
+        155.0,
+        18.0,
+        GRAY,
     );
-    let lines = [
-        "Solo : A/D ou flèches pour marcher · Espace : saut",
-        "F/J/clic : épée · G/clic droit : onde si la jauge est pleine",
-        "P1 : A/D · W · F · G     P2 : ←/→ · ↑ · K · L",
-        "Coop : avancez ensemble et esquivez les flèches.",
-    ];
-    let mut y = 290.0;
-    for line in &lines {
-        draw_text_center(line, SCREEN_WIDTH / 2.0, y, 18.0, WHITE);
-        y += 30.0;
+    for (i, label) in MENU_ITEMS.iter().enumerate() {
+        draw_button(menu_button_rect(i), label, i == game.menu_index);
     }
-    if let Some(best) = game.best_time {
+    if let Some(best) = game.best_scores.first() {
         draw_text_center(
-            &format!("Meilleur temps : {}", format_time(best)),
+            &format!("Meilleur temps : {}", format_time(*best)),
             SCREEN_WIDTH / 2.0,
-            450.0,
-            22.0,
+            515.0,
+            20.0,
             YELLOW,
         );
     }
-    if (game.frames / 30) % 2 == 0 {
+    draw_text_center(
+        "↑/↓ + Entrée ou clic",
+        SCREEN_WIDTH / 2.0,
+        560.0,
+        16.0,
+        WHITE,
+    );
+}
+
+pub fn draw_map(game: &Game) {
+    draw_rectangle(0.0, 0.0, SCREEN_WIDTH, SCREEN_HEIGHT, Color::new(0.02, 0.03, 0.06, 0.85));
+    draw_text_center(
+        "CARTE DES NIVEAUX",
+        SCREEN_WIDTH / 2.0,
+        35.0,
+        32.0,
+        Color::new(0.95, 0.8, 0.4, 1.0),
+    );
+    let stage_names = ["RUINES", "CITÉ", "TÉNÈBRES"];
+    for stage in 0..stage_names.len() {
+        let y = 90.0 + stage as f32 * 125.0;
+        draw_text(stage_names[stage], 10.0, y + 28.0, 16.0, WHITE);
+        for level in 0..LEVELS_PER_STAGE {
+            let index = stage * LEVELS_PER_STAGE + level;
+            let rect = map_node_rect(stage, level);
+            let completed = game.completed_mask & (1u32 << index) != 0;
+            let unlocked = index <= game.unlocked_level;
+            let selected = index == game.map_selection;
+            let boss = level == LEVELS_PER_STAGE - 1;
+            let mut color = if completed {
+                Color::new(0.2, 0.7, 0.35, 1.0)
+            } else if unlocked {
+                Color::new(0.2, 0.45, 0.75, 1.0)
+            } else {
+                Color::new(0.18, 0.18, 0.22, 1.0)
+            };
+            if boss && unlocked {
+                color = Color::new(0.65, 0.2, 0.25, 1.0);
+            }
+            if selected {
+                draw_rectangle(rect.x - 3.0, rect.y - 3.0, rect.w + 6.0, rect.h + 6.0, YELLOW);
+            }
+            draw_rectangle(rect.x, rect.y, rect.w, rect.h, color);
+            draw_text_center(
+                &(level + 1).to_string(),
+                rect.x + rect.w / 2.0,
+                rect.y + 17.0,
+                18.0,
+                if unlocked { WHITE } else { GRAY },
+            );
+            if boss {
+                draw_text_center(
+                    "B",
+                    rect.x + rect.w / 2.0,
+                    rect.y + 36.0,
+                    12.0,
+                    YELLOW,
+                );
+            }
+        }
+    }
+    let selected = &game.levels[game.map_selection];
+    let stage = &game.stages[selected.stage_index];
+    draw_text_center(
+        &format!(
+            "{} · Niveau {} — {}",
+            stage.name,
+            selected.level_index + 1,
+            selected.difficulty.label
+        ),
+        SCREEN_WIDTH / 2.0,
+        500.0,
+        20.0,
+        WHITE,
+    );
+    draw_text_center(
+        "Entrée : solo · 2 : coop · Échap : menu",
+        SCREEN_WIDTH / 2.0,
+        545.0,
+        18.0,
+        GRAY,
+    );
+}
+
+pub fn draw_scores(game: &Game) {
+    draw_rectangle(0.0, 0.0, SCREEN_WIDTH, SCREEN_HEIGHT, Color::new(0.02, 0.03, 0.06, 0.85));
+    draw_text_center(
+        "MEILLEURS SCORES",
+        SCREEN_WIDTH / 2.0,
+        80.0,
+        36.0,
+        Color::new(0.95, 0.8, 0.4, 1.0),
+    );
+    if game.best_scores.is_empty() {
         draw_text_center(
-            "Entrée pour solo — 2 pour deux joueurs",
+            "Aucun score pour le moment.",
             SCREEN_WIDTH / 2.0,
-            540.0,
-            24.0,
+            260.0,
+            22.0,
             WHITE,
         );
+    } else {
+        for (i, score) in game.best_scores.iter().enumerate() {
+            draw_text_center(
+                &format!("{}.  {}", i + 1, format_time(*score)),
+                SCREEN_WIDTH / 2.0,
+                180.0 + i as f32 * 50.0,
+                24.0,
+                if i == 0 { YELLOW } else { WHITE },
+            );
+        }
     }
+    draw_text_center(
+        "Entrée ou Échap : retour",
+        SCREEN_WIDTH / 2.0,
+        540.0,
+        18.0,
+        GRAY,
+    );
+}
+
+pub fn draw_settings(game: &Game) {
+    draw_rectangle(0.0, 0.0, SCREEN_WIDTH, SCREEN_HEIGHT, Color::new(0.02, 0.03, 0.06, 0.85));
+    draw_text_center(
+        "PARAMÈTRES",
+        SCREEN_WIDTH / 2.0,
+        80.0,
+        36.0,
+        Color::new(0.95, 0.8, 0.4, 1.0),
+    );
+    let labels = [
+        format!(
+            "Secouer l'écran : {}",
+            if game.settings.screen_shake { "ON" } else { "OFF" }
+        ),
+        format!(
+            "Plein écran : {}",
+            if game.settings.fullscreen { "ON" } else { "OFF" }
+        ),
+        "Retour".to_string(),
+    ];
+    for (i, label) in labels.iter().enumerate() {
+        draw_button(settings_button_rect(i), label, i == game.settings_index);
+    }
+    draw_text_center(
+        "↑/↓ + Entrée ou clic · Échap : retour",
+        SCREEN_WIDTH / 2.0,
+        500.0,
+        18.0,
+        GRAY,
+    );
 }
 
 pub fn draw_cinematic(game: &Game) {
@@ -235,14 +496,12 @@ pub fn draw_cinematic(game: &Game) {
             draw_text_center(line, SCREEN_WIDTH / 2.0, y, 22.0, text_c);
             y += 34.0;
         }
-        if (game.frames / 30) % 2 == 0 {
-            draw_text_center(
-                "Entrée ▸",
-                SCREEN_WIDTH / 2.0,
-                SCREEN_HEIGHT - 70.0,
-                20.0,
-                Color::new(0.7, 0.7, 0.75, a),
-            );
-        }
+        draw_text_center(
+            "Entrée pour passer · avance automatique",
+            SCREEN_WIDTH / 2.0,
+            SCREEN_HEIGHT - 70.0,
+            18.0,
+            Color::new(0.7, 0.7, 0.75, a),
+        );
     }
 }

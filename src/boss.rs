@@ -1,4 +1,5 @@
 use crate::consts::*;
+use crate::difficulty::Difficulty;
 use crate::particle::{spawn_burst, Particle};
 use crate::player::Player;
 use macroquad::prelude::*;
@@ -22,13 +23,6 @@ impl BossKind {
             BossKind::Guardian => "LE GARDIEN",
             BossKind::Shadow => "LE SEIGNEUR DES OMBRES",
             BossKind::DarkKing => "LE ROI DES TÉNÈBRES",
-        }
-    }
-    pub fn title(self) -> &'static str {
-        match self {
-            BossKind::Guardian => "protecteur des ruines",
-            BossKind::Shadow => "maître de l'ombre",
-            BossKind::DarkKing => "souverain des ténèbres",
         }
     }
     pub fn body_color(self) -> Color {
@@ -82,16 +76,18 @@ pub struct Boss {
     cooldown: u32,
     hurt_timer: u32,
     dead_timer: u32,
+    difficulty: Difficulty,
 }
 
 impl Boss {
-    pub fn new(kind: BossKind, x: f32) -> Self {
+    pub fn new(kind: BossKind, x: f32, difficulty: Difficulty) -> Self {
         Self {
             kind,
             x,
             width: BOSS_WIDTH,
             height: BOSS_HEIGHT,
-            hp: kind.max_hp(),
+            hp: kind.max_hp() + difficulty.boss_hp_bonus(),
+            difficulty,
             kb_vx: 0.0,
             facing_right: true,
             anim_frame: 0.0,
@@ -115,7 +111,7 @@ impl Boss {
         self.hp
     }
     pub fn max_hp(&self) -> i32 {
-        self.kind.max_hp()
+        self.kind.max_hp() + self.difficulty.boss_hp_bonus()
     }
     pub fn rect(&self) -> Rect {
         Rect::new(self.x, self.y(), self.width, self.height)
@@ -206,7 +202,10 @@ impl Boss {
                         continue;
                     }
                     if (player.center_x() - self.center_x()).abs() < SLAM_RADIUS {
-                        player.take_damage(self.center_x(), BOSS_DAMAGE);
+                        player.take_damage(
+                            self.center_x(),
+                            BOSS_DAMAGE + self.difficulty.damage_bonus,
+                        );
                     }
                 }
             }
@@ -215,7 +214,7 @@ impl Boss {
         }
 
         if adx > attack_range * 0.7 {
-            self.x += dir * self.kind.speed();
+            self.x += dir * (self.kind.speed() + self.difficulty.speed_bonus);
         }
         if adx < attack_range && self.cooldown == 0 {
             self.attack_timer = SLAM_WINDUP;

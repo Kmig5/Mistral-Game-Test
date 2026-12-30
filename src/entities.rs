@@ -1,4 +1,5 @@
 use crate::consts::*;
+use crate::difficulty::Difficulty;
 use crate::player::Player;
 use crate::sprites::Sprites;
 use macroquad::prelude::*;
@@ -99,17 +100,19 @@ pub struct Monster {
     cooldown: u32,
     hurt_timer: u32,
     dead_timer: u32,
+    difficulty: Difficulty,
 }
 
 impl Monster {
-    pub fn new(kind: MonsterKind, x: f32) -> Self {
+    pub fn new(kind: MonsterKind, x: f32, difficulty: Difficulty) -> Self {
         let s = stats(kind);
         Self {
             kind,
             x,
             width: MONSTER_WIDTH,
             height: MONSTER_HEIGHT,
-            hp: s.hp,
+            hp: s.hp + difficulty.hp_bonus,
+            difficulty,
             kb_vx: 0.0,
             facing_right: true,
             anim_frame: 0.0,
@@ -204,7 +207,9 @@ impl Monster {
         };
         let player = &mut players[target_index];
 
-        let s = stats(self.kind);
+        let mut s = stats(self.kind);
+        s.speed += self.difficulty.speed_bonus;
+        s.damage += self.difficulty.damage_bonus;
         let dx = player.center_x() - self.center_x();
         let adx = dx.abs();
         self.facing_right = dx > 0.0;
