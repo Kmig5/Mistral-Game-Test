@@ -1,4 +1,5 @@
-use crate::consts::{SCREEN_HEIGHT, SCREEN_WIDTH};
+use crate::consts::DESIGN_HEIGHT;
+use crate::display;
 use crate::sprites::CityBg;
 use macroquad::prelude::*;
 
@@ -25,13 +26,14 @@ impl<'a> CityBackground<'a> {
     /// Backdrop ville ajusté à la zone visible, sans débordement horizontal.
     fn draw_far(&self, _cam_x: f32) {
         let tex = &self.city.far;
+        let top = display::world_top();
         draw_texture_ex(
             tex,
             0.0,
-            0.0,
+            top,
             NIGHT_TINT,
             DrawTextureParams {
-                dest_size: Some(Vec2::new(SCREEN_WIDTH, ROAD_TOP)),
+                dest_size: Some(Vec2::new(display::world_width(), ROAD_TOP - top)),
                 ..Default::default()
             },
         );
@@ -40,8 +42,9 @@ impl<'a> CityBackground<'a> {
     /// Route procédurale ancrée au monde (les pointillés défilent avec le joueur,
     /// aucun glissement des pieds).
     fn draw_road(&self, cam_x: f32) {
-        let screen_left = -cam_x + SCREEN_WIDTH / 2.0; // screen x du monde 0
+        let screen_left = -cam_x + display::world_width() / 2.0;
         let w = self.stage_width;
+        let view_width = display::world_width();
 
         // Corps de la route : dégradé en bandes (asphalte sombre).
         let bands: [(f32, Color); 3] = [
@@ -54,7 +57,7 @@ impl<'a> CityBackground<'a> {
             let y2 = if i + 1 < bands.len() {
                 bands[i + 1].0
             } else {
-                SCREEN_HEIGHT
+                DESIGN_HEIGHT
             };
             draw_rectangle(screen_left, y, w, y2 - y, bands[i].1);
         }
@@ -71,12 +74,12 @@ impl<'a> CityBackground<'a> {
         // Pointillés de chaussée, périodiques et ancrés au monde.
         let dash_w = 44.0;
         let period = 96.0;
-        let k_start = ((cam_x - SCREEN_WIDTH) / period).floor() as i32 - 1;
-        let k_end = ((cam_x + SCREEN_WIDTH * 2.0) / period).ceil() as i32 + 1;
+        let k_start = ((cam_x - view_width) / period).floor() as i32 - 1;
+        let k_end = ((cam_x + view_width * 2.0) / period).ceil() as i32 + 1;
         for k in k_start..=k_end {
             let wx = k as f32 * period;
-            let sx = wx - cam_x + SCREEN_WIDTH / 2.0;
-            if sx > -dash_w && sx < SCREEN_WIDTH {
+            let sx = wx - cam_x + view_width / 2.0;
+            if sx > -dash_w && sx < view_width {
                 draw_rectangle(
                     sx,
                     ROAD_TOP + 50.0,
@@ -89,12 +92,12 @@ impl<'a> CityBackground<'a> {
 
         // Textures d'asphalte : petites taches sombres/claires (ancrées au monde).
         let period = 37.0;
-        let k_start = ((cam_x - SCREEN_WIDTH) / period).floor() as i32 - 1;
-        let k_end = ((cam_x + SCREEN_WIDTH * 2.0) / period).ceil() as i32 + 1;
+        let k_start = ((cam_x - view_width) / period).floor() as i32 - 1;
+        let k_end = ((cam_x + view_width * 2.0) / period).ceil() as i32 + 1;
         for k in k_start..=k_end {
             let wx = k as f32 * period + 11.0;
-            let sx = wx - cam_x + SCREEN_WIDTH / 2.0;
-            if sx > -8.0 && sx < SCREEN_WIDTH + 8.0 {
+            let sx = wx - cam_x + view_width / 2.0;
+            if sx > -8.0 && sx < view_width + 8.0 {
                 let yy = ROAD_TOP + 20.0 + ((k * 53) % 90) as f32;
                 let c = if k % 2 == 0 {
                     Color::new(0.22, 0.23, 0.27, 0.6)

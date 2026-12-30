@@ -12,23 +12,35 @@
             padding: 0;
             width: 100%;
             height: 100%;
+            height: 100dvh;
             overflow: hidden;
+            overscroll-behavior: none;
             background: #05070d;
+        }
+
+        body {
+            position: fixed;
+            inset: 0;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
         }
 
         #glcanvas {
             position: fixed;
             inset: 0;
             display: block;
-            width: 100%;
-            height: 100%;
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
+            border: 0;
             outline: none;
             touch-action: none;
         }
     </style>
 </head>
 <body>
-    <canvas id="glcanvas" tabindex="1" aria-label="L'Ombre d'Éleveur"></canvas>
+    <canvas id="glcanvas" tabindex="1" aria-label="L'Ombre d'Éleveur" title="Double-cliquez pour passer en plein écran"></canvas>
     <noscript>Activez JavaScript pour jouer à L'Ombre d'Éleveur.</noscript>
     <script src="mq_js_bundle.js"></script>
     <script src="game.js"></script>

@@ -1,5 +1,6 @@
 use crate::consts::*;
 use crate::difficulty::Difficulty;
+use crate::display;
 use crate::player::Player;
 use crate::sprites::Sprites;
 use macroquad::prelude::*;
@@ -279,7 +280,7 @@ impl Monster {
     }
 
     pub fn draw(&self, sprites: &Sprites, cam_x: f32) {
-        let cx = self.center_x() - cam_x + SCREEN_WIDTH / 2.0;
+        let cx = self.center_x() - cam_x + display::world_width() / 2.0;
         let bottom = GROUND_Y;
         let flip = !self.facing_right;
         let sheets = &sprites.m[self.kind.index()];
@@ -390,7 +391,7 @@ impl Projectile {
             && self.x > -60.0
             && self.x < 100000.0
             && self.y > -60.0
-            && self.y < SCREEN_HEIGHT + 80.0
+            && self.y < DESIGN_HEIGHT + 80.0
     }
 
     pub fn update(&mut self, players: &mut [Player]) -> bool {
@@ -413,7 +414,7 @@ impl Projectile {
     }
 
     pub fn draw(&self, cam_x: f32) {
-        let sx = self.x - cam_x + SCREEN_WIDTH / 2.0;
+        let sx = self.x - cam_x + display::world_width() / 2.0;
         match self.kind {
             ProjectileKind::Magic => {
                 draw_circle(sx, self.y, 7.0, Color::new(0.7, 0.4, 1.0, 0.9));
@@ -494,7 +495,7 @@ impl Pickup {
         if self.taken {
             return;
         }
-        let sx = self.x - cam_x + SCREEN_WIDTH / 2.0;
+        let sx = self.x - cam_x + display::world_width() / 2.0;
         let bounce = self.anim.sin() * 4.0;
         let y = self.y + bounce;
         draw_circle(sx, y, 13.0, Color::new(0.2, 0.9, 0.4, 0.25));

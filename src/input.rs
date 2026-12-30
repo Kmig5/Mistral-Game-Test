@@ -30,7 +30,7 @@ pub fn touch_enabled() -> bool {
 }
 
 fn logical_touch_position(touch: &Touch) -> Vec2 {
-    display::pointer_to_design(touch.position / screen_dpi_scale())
+    display::pointer_to_ui(touch.position / screen_dpi_scale())
 }
 
 fn point_in_rect(point: Vec2, rect: Rect) -> bool {
@@ -48,40 +48,99 @@ pub fn touch_pressed_in(rect: Rect) -> bool {
 }
 
 pub fn touch_any_pressed() -> bool {
-    touch_enabled() && touches().iter().any(|touch| touch.phase == TouchPhase::Started)
-}
-
-pub fn joystick_center(scheme: ControlScheme) -> Vec2 {
-    match scheme {
-        ControlScheme::Solo => vec2(120.0, 440.0),
-        ControlScheme::Player1 => vec2(90.0, 440.0),
-        ControlScheme::Player2 => vec2(710.0, 440.0),
-    }
+    touch_enabled()
+        && touches()
+            .iter()
+            .any(|touch| touch.phase == TouchPhase::Started)
 }
 
 pub fn joystick_radius(scheme: ControlScheme) -> f32 {
+    let native_radius = match scheme {
+        ControlScheme::Solo => 56.0,
+        ControlScheme::Player1 | ControlScheme::Player2 => 48.0,
+    };
+    (native_radius / display::ui_scale()).max(36.0)
+}
+
+pub fn joystick_center(scheme: ControlScheme) -> Vec2 {
+    let view = display::ui_size();
+    let radius = joystick_radius(scheme);
+    let margin = if scheme == ControlScheme::Solo {
+        24.0
+    } else {
+        16.0
+    };
+    let y = view.y - margin - radius;
     match scheme {
-        ControlScheme::Solo => 70.0,
-        ControlScheme::Player1 | ControlScheme::Player2 => 55.0,
+        ControlScheme::Solo | ControlScheme::Player1 => vec2(margin + radius, y),
+        ControlScheme::Player2 => vec2(view.x - margin - radius, y),
+    }
+}
+
+fn action_size(scheme: ControlScheme) -> Vec2 {
+    let native_width = if scheme == ControlScheme::Solo {
+        64.0
+    } else {
+        56.0
+    };
+    vec2(
+        native_width / display::ui_scale(),
+        (48.0 / display::ui_scale()).max(44.0),
+    )
+}
+
+fn action_row(action: TouchAction) -> usize {
+    match action {
+        TouchAction::Jump => 0,
+        TouchAction::Attack => 1,
+        TouchAction::Special => 2,
     }
 }
 
 pub fn action_rect(scheme: ControlScheme, action: TouchAction) -> Rect {
-    match (scheme, action) {
-        (ControlScheme::Solo, TouchAction::Jump) => Rect::new(580.0, 340.0, 90.0, 54.0),
-        (ControlScheme::Solo, TouchAction::Attack) => Rect::new(690.0, 430.0, 90.0, 54.0),
-        (ControlScheme::Solo, TouchAction::Special) => Rect::new(580.0, 520.0, 90.0, 54.0),
-        (ControlScheme::Player1, TouchAction::Jump) => Rect::new(180.0, 340.0, 76.0, 48.0),
-        (ControlScheme::Player1, TouchAction::Attack) => Rect::new(180.0, 430.0, 76.0, 48.0),
-        (ControlScheme::Player1, TouchAction::Special) => Rect::new(180.0, 520.0, 76.0, 48.0),
-        (ControlScheme::Player2, TouchAction::Jump) => Rect::new(544.0, 340.0, 76.0, 48.0),
-        (ControlScheme::Player2, TouchAction::Attack) => Rect::new(544.0, 430.0, 76.0, 48.0),
-        (ControlScheme::Player2, TouchAction::Special) => Rect::new(544.0, 520.0, 76.0, 48.0),
+    let view = display::ui_size();
+    let size = action_size(scheme);
+    let gap = 12.0;
+    let row = action_row(action) as f32;
+    let total_height = size.y * 3.0 + gap * 2.0;
+    let bottom_margin = if scheme == ControlScheme::Solo {
+        24.0
+    } else {
+        16.0
+    };
+
+    if scheme != ControlScheme::Solo && view.x < 600.0 {
+        let center = joystick_center(scheme);
+        let radius = joystick_radius(scheme);
+        let x = match scheme {
+            ControlScheme::Player1 => view.x * 0.25 - size.x / 2.0,
+            ControlScheme::Player2 => view.x * 0.75 - size.x / 2.0,
+            ControlScheme::Solo => unreachable!(),
+        };
+        let y = center.y - radius - 12.0 - total_height + row * (size.y + gap);
+        return Rect::new(x, y, size.x, size.y);
     }
+
+    let x = match scheme {
+        ControlScheme::Solo => view.x - bottom_margin - size.x,
+        ControlScheme::Player1 => {
+            let center = joystick_center(scheme);
+            center.x + joystick_radius(scheme) + 12.0
+        }
+        ControlScheme::Player2 => {
+            let center = joystick_center(scheme);
+            center.x - joystick_radius(scheme) - 12.0 - size.x
+        }
+    };
+    let y = view.y - bottom_margin - total_height + row * (size.y + gap);
+    Rect::new(x, y, size.x, size.y)
 }
 
 pub fn pause_rect() -> Rect {
-    Rect::new(10.0, 560.0, 70.0, 30.0)
+    let view = display::ui_size();
+    let width = (80.0 / display::ui_scale()).max(60.0);
+    let height = (44.0 / display::ui_scale()).max(36.0);
+    Rect::new(view.x - width - 12.0, 12.0, width, height)
 }
 
 pub fn touch_joystick_vector(scheme: ControlScheme) -> Vec2 {
@@ -90,26 +149,43 @@ pub fn touch_joystick_vector(scheme: ControlScheme) -> Vec2 {
     }
     let center = joystick_center(scheme);
     let radius = joystick_radius(scheme);
+    let mut closest: Option<(f32, Vec2)> = None;
     for touch in touches() {
         if matches!(touch.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
             continue;
         }
-        let delta = logical_touch_position(&touch) - center;
+        let position = logical_touch_position(&touch);
+        let over_action = [TouchAction::Jump, TouchAction::Attack, TouchAction::Special]
+            .iter()
+            .any(|action| point_in_rect(position, action_rect(scheme, *action)));
+        if over_action {
+            continue;
+        }
+        let delta = position - center;
         let distance = (delta.x * delta.x + delta.y * delta.y).sqrt();
-        if distance <= radius * 1.6 {
-            if distance > radius {
-                return delta / distance * radius;
-            }
-            return delta;
+        if distance > radius * 1.5 {
+            continue;
+        }
+        let vector = if distance > radius {
+            delta / distance * radius
+        } else {
+            delta
+        };
+        if closest.map(|(best, _)| distance < best).unwrap_or(true) {
+            closest = Some((distance, vector));
         }
     }
-    Vec2::ZERO
+    closest.map(|(_, vector)| vector).unwrap_or(Vec2::ZERO)
 }
 
 pub fn touch_move(scheme: ControlScheme) -> f32 {
     let vector = touch_joystick_vector(scheme);
     let x = (vector.x / joystick_radius(scheme)).clamp(-1.0, 1.0);
-    if x.abs() < 0.15 { 0.0 } else { x }
+    if x.abs() < 0.15 {
+        0.0
+    } else {
+        x
+    }
 }
 
 pub fn move_input(scheme: ControlScheme) -> f32 {
@@ -141,7 +217,11 @@ pub fn move_input(scheme: ControlScheme) -> f32 {
         }
     }
     let touch_dir = touch_move(scheme);
-    if touch_dir != 0.0 { touch_dir } else { dir }
+    if touch_dir != 0.0 {
+        touch_dir
+    } else {
+        dir
+    }
 }
 
 pub fn jump_pressed(scheme: ControlScheme) -> bool {
