@@ -1,6 +1,7 @@
 mod background;
 mod boss;
 mod consts;
+mod difficulty;
 mod entities;
 mod game;
 mod input;

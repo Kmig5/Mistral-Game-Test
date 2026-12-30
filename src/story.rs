@@ -1,6 +1,3 @@
-use crate::boss::BossKind;
-use crate::stage::StageDef;
-
 pub struct Page {
     pub title: String,
     pub lines: Vec<String>,
@@ -19,6 +16,7 @@ pub struct Cinematic {
     pub pages: Vec<Page>,
     pub index: usize,
     pub fade: f32,
+    pub timer: u32,
 }
 
 impl Cinematic {
@@ -27,6 +25,7 @@ impl Cinematic {
             pages,
             index: 0,
             fade: 0.0,
+            timer: 0,
         }
     }
     pub fn current(&self) -> &Page {
@@ -34,11 +33,12 @@ impl Cinematic {
     }
     pub fn update(&mut self) {
         self.fade = (self.fade + 0.06).min(1.0);
+        self.timer += 1;
     }
-    /// Avance à la page suivante. Retourne true si la cinématique est terminée.
     pub fn advance(&mut self) -> bool {
         self.index += 1;
         self.fade = 0.0;
+        self.timer = 0;
         self.index >= self.pages.len()
     }
 }
@@ -49,14 +49,12 @@ pub fn intro_pages(coop: bool) -> Vec<Page> {
             "P1 : A/D · W saut · F épée · G onde",
             "P2 : ←/→ · ↑ saut · K épée · L onde",
             "Avancez ensemble : la mission est commune.",
-            "Si l’un tombe, l’autre continue ; retour au prochain stage.",
         ]
     } else {
         vec![
-            "A/D ou flèches : marcher",
-            "Espace / W / ↑ : sauter",
-            "F / J / clic : épée · G / clic droit : onde",
-            "La jauge se recharge avec le temps et les coups portés.",
+            "A/D ou flèches : marcher · Espace/W/↑ : sauter",
+            "F/J/clic : épée · G/clic droit : onde",
+            "Atteignez la sortie après avoir éliminé les monstres.",
         ]
     };
     vec![
@@ -66,64 +64,9 @@ pub fn intro_pages(coop: bool) -> Vec<Page> {
                 "Dans un monde où la nuit ne finit jamais,",
                 "l'ombre s'étends sur la cité d'Éleveur.",
                 "",
-                "Des guerriers tiennent encore la ligne.",
-            ],
-        ),
-        Page::new(
-            "Ta mission",
-            &[
-                "Avance sur la route, vaincs les monstres",
-                "qui surgissent à ton passage.",
-                "",
-                "À la fin de chaque stage, un boss t'attend.",
+                "30 niveaux. 3 stages. 3 boss. À toi de jouer.",
             ],
         ),
         Page::new("Contrôles", &controls),
-        Page::new(
-            "Prêt ?",
-            &["Appuie sur Entrée pour commencer.", "Échap : pause en jeu."],
-        ),
-    ]
-}
-
-pub fn stage_intro_page(stage: &StageDef, index: usize, total: usize) -> Page {
-    Page::new(
-        &format!("Stage {} / {} — {}", index + 1, total, stage.name),
-        &[stage.intro],
-    )
-}
-
-pub fn boss_intro_page(boss: BossKind) -> Page {
-    Page::new(
-        boss.name(),
-        &[
-            &format!("— {}", boss.title()),
-            "",
-            "Il surgit de l'ombre pour te barrer la route.",
-        ],
-    )
-}
-
-pub fn stage_outro_page(stage: &StageDef) -> Page {
-    Page::new("Stage terminé", &[stage.outro])
-}
-
-pub fn ending_pages() -> Vec<Page> {
-    vec![
-        Page::new(
-            "Le Roi est vaincu",
-            &[
-                "Le Roi des Ténèbres s'effondre.",
-                "L'aube se lève enfin sur la cité d'Éleveur.",
-            ],
-        ),
-        Page::new(
-            "Fin",
-            &[
-                "Merci d'avoir joué.",
-                "",
-                "Appuie sur Entrée pour revenir au menu.",
-            ],
-        ),
     ]
 }

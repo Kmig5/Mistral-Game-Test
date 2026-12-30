@@ -1,5 +1,8 @@
 use crate::boss::BossKind;
+use crate::difficulty::Difficulty;
 use crate::entities::MonsterKind;
+
+pub const LEVELS_PER_STAGE: usize = 10;
 
 pub struct Wave {
     pub trigger_x: f32,
@@ -8,13 +11,25 @@ pub struct Wave {
 
 pub struct StageDef {
     pub name: &'static str,
-    pub city: usize, // index dans sprites.cities
-    pub width: f32,  // longueur du stage (unités monde)
+    pub city: usize,
     pub waves: Vec<Wave>,
     pub boss: BossKind,
-    pub boss_x: f32, // position d'apparition du boss
-    pub intro: &'static str,
-    pub outro: &'static str,
+}
+
+pub struct LevelDef {
+    pub stage_index: usize,
+    pub level_index: usize,
+    pub width: f32,
+    pub waves: Vec<Wave>,
+    pub boss: Option<BossKind>,
+    pub boss_x: f32,
+    pub difficulty: Difficulty,
+}
+
+impl LevelDef {
+    pub fn is_boss(&self) -> bool {
+        self.boss.is_some()
+    }
 }
 
 pub fn stages() -> Vec<StageDef> {
@@ -23,7 +38,6 @@ pub fn stages() -> Vec<StageDef> {
         StageDef {
             name: "Les Ruines",
             city: 0,
-            width: 1500.0,
             waves: vec![
                 Wave {
                     trigger_x: 360.0,
@@ -39,14 +53,10 @@ pub fn stages() -> Vec<StageDef> {
                 },
             ],
             boss: BossKind::Guardian,
-            boss_x: 1360.0,
-            intro: "Les ruines d'Éleveur. Les monstres surgissent des pierres.",
-            outro: "Le Gardien tombe. La route vers la cité s'ouvre.",
         },
         StageDef {
             name: "La Cité",
             city: 1,
-            width: 1700.0,
             waves: vec![
                 Wave {
                     trigger_x: 360.0,
@@ -66,14 +76,10 @@ pub fn stages() -> Vec<StageDef> {
                 },
             ],
             boss: BossKind::Shadow,
-            boss_x: 1560.0,
-            intro: "La cité s'embrume. L'ombre s'étends entre les immeubles.",
-            outro: "Les ombres se dissipent. Il ne reste que le Roi.",
         },
         StageDef {
             name: "Les Ténèbres",
             city: 3,
-            width: 1900.0,
             waves: vec![
                 Wave {
                     trigger_x: 360.0,
@@ -93,9 +99,82 @@ pub fn stages() -> Vec<StageDef> {
                 },
             ],
             boss: BossKind::DarkKing,
-            boss_x: 1760.0,
-            intro: "Les Ténèbres. Le Roi des Ténèbres t'attend au bout de la route.",
-            outro: "",
         },
     ]
+}
+
+pub fn generate_levels(stages: &[StageDef]) -> Vec<LevelDef> {
+    let mut levels = Vec::new();
+    for (stage_index, stage) in stages.iter().enumerate() {
+        for level_index in 0..LEVELS_PER_STAGE {
+            let difficulty = Difficulty::for_level(stage_index, level_index);
+            let is_boss = level_index == LEVELS_PER_STAGE - 1;
+            let width = 900.0
+                + stage_index as f32 * 100.0
+                + level_index as f32 * 30.0
+                + if is_boss { 200.0 } else { 0.0 };
+            let waves = if is_boss {
+                Vec::new()
+            } else {
+                let count = 1 + level_index / 3;
+                let mut waves = Vec::new();
+                for wave_index in 0..count {
+                    let base = &stage.waves[wave_index % stage.waves.len()];
+                    let trigger_x = 220.0
+                        + wave_index as f32 * ((width - 360.0) / count as f32);
+                    let mut monsters = base.monsters.clone();
+                    if difficulty.index >= 12 && monsters.len() < 3 {
+                        monsters.push(base.monsters[0]);
+                    }
+                    waves.push(Wave {
+                        trigger_x,
+                        monsters,
+                    });
+                }
+                waves
+            };
+            let boss = if is_boss { Some(stage.boss) } else { None };
+            let boss_x = if is_boss { width - 160.0 } else { 0.0 };
+            levels.push(LevelDef {
+                stage_index,
+                level_index,
+                width,
+                waves,
+                boss,
+                boss_x,
+                difficulty,
+            });
+        }
+    }
+    levels
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generates_ten_levels_and_one_boss_per_stage() {
+        let stage_defs = stages();
+        let levels = generate_levels(&stage_defs);
+        assert_eq!(levels.len(), 30);
+        for stage in 0..stage_defs.len() {
+            let stage_levels: Vec<_> = levels
+                .iter()
+                .filter(|level| level.stage_index == stage)
+                .collect();
+            assert_eq!(stage_levels.len(), LEVELS_PER_STAGE);
+            assert_eq!(stage_levels.iter().filter(|level| level.is_boss()).count(), 1);
+            assert!(stage_levels.last().unwrap().is_boss());
+        }
+    }
+
+    #[test]
+    fn difficulty_scales_with_level() {
+        let easy = Difficulty::for_level(0, 0);
+        let hard = Difficulty::for_level(2, 9);
+        assert!(hard.hp_bonus > easy.hp_bonus);
+        assert!(hard.speed_bonus > easy.speed_bonus);
+        assert_eq!(hard.label, "Expert");
+    }
 }

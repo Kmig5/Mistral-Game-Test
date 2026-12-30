@@ -5,8 +5,11 @@ use crate::entities::{Monster, Pickup, Projectile};
 use crate::input::{confirm_pressed, ControlScheme};
 use crate::particle::{draw_particles, spawn_burst, update_particles, Particle};
 use crate::player::Player;
-use crate::stage::{stages, StageDef};
-use crate::storage::{load_highscore, save_highscore};
+use crate::stage::{generate_levels, stages, LevelDef, StageDef, LEVELS_PER_STAGE};
+use crate::storage::{
+    load_highscores, load_progress, load_settings, save_highscore, save_progress, save_settings,
+    Settings,
+};
 use crate::story::{self, Cinematic, Page};
 use crate::sprites::Sprites;
 use crate::ui;
@@ -20,20 +23,24 @@ pub enum Screen {
     Playing,
     Paused,
     Dead,
+    LevelComplete,
+    Victory,
+    Map,
+    Scores,
+    Settings,
 }
 
 #[derive(Clone, Copy)]
 pub enum AfterCinematic {
-    StartStage(usize),
     Play,
-    NextStage,
     Title,
 }
 
 pub struct Game {
     pub screen: Screen,
     pub stages: Vec<StageDef>,
-    pub stage_index: usize,
+    pub levels: Vec<LevelDef>,
+    pub level_index: usize,
     pub players: Vec<Player>,
     pub coop: bool,
     pub monsters: Vec<Monster>,
@@ -44,25 +51,38 @@ pub struct Game {
     pub particles: Vec<Particle>,
     pub cam_x: f32,
     pub frames: u32,
-    pub stage_frames: u32,
+    pub level_frames: u32,
     pub total_frames: u32,
-    pub best_time: Option<f32>,
+    pub best_scores: Vec<f32>,
     pub new_record: bool,
     pub sprites: Sprites,
     pub cinematic: Option<Cinematic>,
+    pub unlocked_level: usize,
+    pub completed_mask: u32,
+    pub map_selection: usize,
+    pub menu_index: usize,
+    pub settings_index: usize,
+    pub settings: Settings,
     after_cinematic: AfterCinematic,
     waves_spawned: Vec<bool>,
     boss_spawned: bool,
     boss_death_timer: u32,
+    level_complete_timer: u32,
     shake: u32,
 }
 
 impl Game {
     pub fn new(sprites: Sprites) -> Self {
+        let stage_defs = stages();
+        let levels = generate_levels(&stage_defs);
+        let settings = load_settings();
+        let (unlocked_level, completed_mask) = load_progress();
+        let best_scores = load_highscores();
         let mut game = Self {
             screen: Screen::Title,
-            stages: stages(),
-            stage_index: 0,
+            stages: stage_defs,
+            levels,
+            level_index: 0,
             players: Vec::new(),
             coop: false,
             monsters: Vec::new(),
@@ -73,25 +93,39 @@ impl Game {
             particles: Vec::new(),
             cam_x: SCREEN_WIDTH / 2.0,
             frames: 0,
-            stage_frames: 0,
+            level_frames: 0,
             total_frames: 0,
-            best_time: load_highscore(),
+            best_scores,
             new_record: false,
             sprites,
             cinematic: None,
+            unlocked_level,
+            completed_mask,
+            map_selection: 0,
+            menu_index: 0,
+            settings_index: 0,
+            settings,
             after_cinematic: AfterCinematic::Title,
             waves_spawned: Vec::new(),
             boss_spawned: false,
             boss_death_timer: 0,
+            level_complete_timer: 0,
             shake: 0,
         };
-        game.load_stage(0);
+        game.load_level(0);
         game.screen = Screen::Title;
+        if game.settings.fullscreen {
+            set_fullscreen(true);
+        }
         game
     }
 
-    fn stage_width(&self) -> f32 {
-        self.stages[self.stage_index].width
+    fn current_level(&self) -> &LevelDef {
+        &self.levels[self.level_index]
+    }
+
+    fn level_width(&self) -> f32 {
+        self.current_level().width
     }
 
     fn reset_players(&mut self) {
@@ -105,10 +139,10 @@ impl Game {
         };
     }
 
-    fn load_stage(&mut self, index: usize) {
-        self.stage_index = index;
+    fn load_level(&mut self, index: usize) {
+        self.level_index = index;
         self.reset_players();
-        let def = &self.stages[index];
+        let def = &self.levels[index];
         self.monsters.clear();
         self.projectiles.clear();
         self.sword_projectiles.clear();
@@ -118,7 +152,8 @@ impl Game {
         self.waves_spawned = vec![false; def.waves.len()];
         self.boss_spawned = false;
         self.boss_death_timer = 0;
-        self.stage_frames = 0;
+        self.level_complete_timer = 0;
+        self.level_frames = 0;
         self.shake = 0;
         let focus = self.players.iter().map(|p| p.center_x()).sum::<f32>()
             / self.players.len() as f32;
@@ -134,43 +169,181 @@ impl Game {
         self.screen = Screen::Cinematic;
     }
 
-    fn start_game(&mut self, coop: bool) {
+    fn start_game(&mut self, coop: bool, level_index: usize, with_intro: bool) {
         self.coop = coop;
         self.total_frames = 0;
         self.new_record = false;
-        self.load_stage(0);
-        let pages = story::intro_pages(coop);
-        self.start_cinematic(pages, AfterCinematic::StartStage(0));
+        self.load_level(level_index);
+        if with_intro {
+            let pages = story::intro_pages(coop);
+            self.start_cinematic(pages, AfterCinematic::Play);
+        } else {
+            self.screen = Screen::Playing;
+        }
     }
 
     fn apply_after(&mut self, after: AfterCinematic) {
         match after {
             AfterCinematic::Play => self.screen = Screen::Playing,
             AfterCinematic::Title => self.screen = Screen::Title,
-            AfterCinematic::StartStage(i) => {
-                self.load_stage(i);
-                let page = story::stage_intro_page(&self.stages[i], i, self.stages.len());
-                self.start_cinematic(vec![page], AfterCinematic::Play);
+        }
+    }
+
+    fn activate_menu(&mut self) {
+        let last_level = self.levels.len() - 1;
+        match self.menu_index {
+            0 => {
+                let level = self.unlocked_level.min(last_level);
+                self.start_game(false, level, level == 0);
             }
-            AfterCinematic::NextStage => {
-                let n = self.stage_index + 1;
-                if n < self.stages.len() {
-                    self.load_stage(n);
-                    let page = story::stage_intro_page(&self.stages[n], n, self.stages.len());
-                    self.start_cinematic(vec![page], AfterCinematic::Play);
-                } else {
-                    let total = self.total_frames as f32 / 60.0;
-                    self.new_record = match self.best_time {
-                        Some(best) if total >= best => false,
-                        _ => {
-                            save_highscore(total);
-                            self.best_time = Some(total);
-                            true
-                        }
-                    };
-                    self.start_cinematic(story::ending_pages(), AfterCinematic::Title);
+            1 => {
+                let level = self.unlocked_level.min(last_level);
+                self.start_game(true, level, level == 0);
+            }
+            2 => {
+                self.map_selection = self.unlocked_level.min(last_level);
+                self.screen = Screen::Map;
+            }
+            3 => {
+                self.best_scores = load_highscores();
+                self.screen = Screen::Scores;
+            }
+            4 => {
+                self.settings_index = 0;
+                self.screen = Screen::Settings;
+            }
+            _ => {}
+        }
+    }
+
+    fn update_home(&mut self) {
+        let count = ui::MENU_ITEMS.len();
+        if is_key_pressed(KeyCode::Up) || is_key_pressed(KeyCode::W) {
+            self.menu_index = (self.menu_index + count - 1) % count;
+        }
+        if is_key_pressed(KeyCode::Down) || is_key_pressed(KeyCode::S) {
+            self.menu_index = (self.menu_index + 1) % count;
+        }
+        let (mouse_x, mouse_y) = mouse_position();
+        for i in 0..count {
+            let rect = ui::menu_button_rect(i);
+            if mouse_x >= rect.x
+                && mouse_x <= rect.x + rect.w
+                && mouse_y >= rect.y
+                && mouse_y <= rect.y + rect.h
+            {
+                self.menu_index = i;
+                if is_mouse_button_pressed(MouseButton::Left) {
+                    self.activate_menu();
+                    return;
                 }
             }
+        }
+        if confirm_pressed() {
+            self.activate_menu();
+        }
+    }
+
+    fn update_map(&mut self) {
+        if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::M) {
+            self.screen = Screen::Title;
+            return;
+        }
+        let stage = self.map_selection / LEVELS_PER_STAGE;
+        let level = self.map_selection % LEVELS_PER_STAGE;
+        if is_key_pressed(KeyCode::Left) && level > 0 {
+            self.map_selection -= 1;
+        }
+        if is_key_pressed(KeyCode::Right) && level + 1 < LEVELS_PER_STAGE {
+            self.map_selection += 1;
+        }
+        if is_key_pressed(KeyCode::Up) && stage > 0 {
+            self.map_selection -= LEVELS_PER_STAGE;
+        }
+        if is_key_pressed(KeyCode::Down) && stage + 1 < self.stages.len() {
+            self.map_selection += LEVELS_PER_STAGE;
+        }
+        if self.map_selection <= self.unlocked_level {
+            if confirm_pressed() {
+                self.start_game(false, self.map_selection, false);
+            } else if is_key_pressed(KeyCode::Key2) {
+                self.start_game(true, self.map_selection, false);
+            }
+        }
+    }
+
+    fn activate_setting(&mut self) {
+        match self.settings_index {
+            0 => {
+                self.settings.screen_shake = !self.settings.screen_shake;
+                save_settings(&self.settings);
+            }
+            1 => {
+                self.settings.fullscreen = !self.settings.fullscreen;
+                set_fullscreen(self.settings.fullscreen);
+                save_settings(&self.settings);
+            }
+            _ => self.screen = Screen::Title,
+        }
+    }
+
+    fn update_settings(&mut self) {
+        let count = 3;
+        if is_key_pressed(KeyCode::Up) || is_key_pressed(KeyCode::W) {
+            self.settings_index = (self.settings_index + count - 1) % count;
+        }
+        if is_key_pressed(KeyCode::Down) || is_key_pressed(KeyCode::S) {
+            self.settings_index = (self.settings_index + 1) % count;
+        }
+        let (mouse_x, mouse_y) = mouse_position();
+        for i in 0..count {
+            let rect = ui::settings_button_rect(i);
+            if mouse_x >= rect.x
+                && mouse_x <= rect.x + rect.w
+                && mouse_y >= rect.y
+                && mouse_y <= rect.y + rect.h
+            {
+                self.settings_index = i;
+                if is_mouse_button_pressed(MouseButton::Left) {
+                    self.activate_setting();
+                    return;
+                }
+            }
+        }
+        if confirm_pressed() {
+            self.activate_setting();
+        } else if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::M) {
+            self.screen = Screen::Title;
+        }
+    }
+
+    fn begin_level_complete(&mut self) {
+        let index = self.level_index;
+        self.completed_mask |= 1u32 << index;
+        let next = (index + 1).min(self.levels.len() - 1);
+        self.unlocked_level = self.unlocked_level.max(next);
+        save_progress(self.unlocked_level, self.completed_mask);
+        self.total_frames += self.level_frames;
+        self.level_complete_timer = 90;
+        self.screen = Screen::LevelComplete;
+    }
+
+    fn advance_level(&mut self) {
+        if self.level_index + 1 < self.levels.len() {
+            let next = self.level_index + 1;
+            self.load_level(next);
+            self.screen = Screen::Playing;
+        } else {
+            let total = self.total_frames as f32 / 60.0;
+            self.new_record = match self.best_scores.first() {
+                Some(best) if total >= *best => false,
+                _ => {
+                    save_highscore(total);
+                    self.best_scores = load_highscores();
+                    true
+                }
+            };
+            self.screen = Screen::Victory;
         }
     }
 
@@ -179,21 +352,18 @@ impl Game {
 
         match self.screen {
             Screen::Title => {
-                let sw = self.stage_width();
+                let sw = self.level_width();
                 let span = (sw - SCREEN_WIDTH).max(1.0);
                 self.cam_x =
                     SCREEN_WIDTH / 2.0 + span * 0.5 * (1.0 - (self.frames as f32 * 0.004).cos());
-                if is_key_pressed(KeyCode::Key2) || is_key_pressed(KeyCode::C) {
-                    self.start_game(true);
-                } else if confirm_pressed() || is_key_pressed(KeyCode::Key1) {
-                    self.start_game(false);
-                }
+                self.update_home();
                 return;
             }
             Screen::Cinematic => {
                 if let Some(cin) = &mut self.cinematic {
                     cin.update();
-                    if confirm_pressed() && cin.fade > 0.5 {
+                    let auto_advance = cin.timer >= 150;
+                    if cin.fade > 0.5 && (confirm_pressed() || auto_advance) {
                         let finished = cin.advance();
                         if finished {
                             let after = self.after_cinematic;
@@ -204,11 +374,28 @@ impl Game {
                 }
                 return;
             }
+            Screen::Map => {
+                self.update_map();
+                return;
+            }
+            Screen::Scores => {
+                if confirm_pressed()
+                    || is_key_pressed(KeyCode::Escape)
+                    || is_key_pressed(KeyCode::M)
+                {
+                    self.screen = Screen::Title;
+                }
+                return;
+            }
+            Screen::Settings => {
+                self.update_settings();
+                return;
+            }
             Screen::Paused => {
                 if is_key_pressed(KeyCode::Escape) {
                     self.screen = Screen::Playing;
                 } else if is_key_pressed(KeyCode::R) {
-                    self.load_stage(self.stage_index);
+                    self.load_level(self.level_index);
                     self.screen = Screen::Playing;
                 } else if is_key_pressed(KeyCode::M) {
                     self.screen = Screen::Title;
@@ -217,10 +404,27 @@ impl Game {
             }
             Screen::Dead => {
                 if is_key_pressed(KeyCode::R) || confirm_pressed() {
-                    self.load_stage(self.stage_index);
+                    self.load_level(self.level_index);
                     self.screen = Screen::Playing;
                 } else if is_key_pressed(KeyCode::M) {
                     self.screen = Screen::Title;
+                }
+                return;
+            }
+            Screen::LevelComplete => {
+                if self.level_complete_timer > 0 {
+                    self.level_complete_timer -= 1;
+                }
+                if self.level_complete_timer == 0 {
+                    self.advance_level();
+                }
+                return;
+            }
+            Screen::Victory => {
+                if confirm_pressed() || is_key_pressed(KeyCode::M) {
+                    self.screen = Screen::Title;
+                } else if is_key_pressed(KeyCode::R) {
+                    self.start_game(self.coop, 0, false);
                 }
                 return;
             }
@@ -232,8 +436,8 @@ impl Game {
             return;
         }
 
-        self.stage_frames += 1;
-        let stage_width = self.stage_width();
+        self.level_frames += 1;
+        let stage_width = self.level_width();
 
         for i in 0..self.players.len() {
             if self.players[i].update(stage_width) {
@@ -403,19 +607,20 @@ impl Game {
             self.shake -= 1;
         }
 
-        let n_waves = self.stages[self.stage_index].waves.len();
+        let n_waves = self.current_level().waves.len();
+        let difficulty = self.current_level().difficulty;
         for i in 0..n_waves {
             if self.waves_spawned[i] {
                 continue;
             }
-            let trigger = self.stages[self.stage_index].waves[i].trigger_x;
+            let trigger = self.levels[self.level_index].waves[i].trigger_x;
             let reached = self
                 .players
                 .iter()
                 .any(|p| !p.is_dead() && p.x > trigger);
             if reached {
                 self.waves_spawned[i] = true;
-                let monsters = self.stages[self.stage_index].waves[i].monsters.clone();
+                let monsters = self.levels[self.level_index].waves[i].monsters.clone();
                 let anchor = self
                     .players
                     .iter()
@@ -425,23 +630,24 @@ impl Game {
                 for (j, kind) in monsters.iter().enumerate() {
                     let sx = (anchor + 300.0 + j as f32 * 70.0)
                         .min(stage_width - MONSTER_WIDTH);
-                    self.monsters.push(Monster::new(*kind, sx));
+                    self.monsters.push(Monster::new(*kind, sx, difficulty));
                 }
             }
         }
 
-        let boss_x = self.stages[self.stage_index].boss_x;
-        let boss_reached = self
-            .players
-            .iter()
-            .any(|p| !p.is_dead() && p.x > boss_x - 360.0);
-        if !self.boss_spawned && boss_reached {
-            self.boss_spawned = true;
-            let bkind = self.stages[self.stage_index].boss;
-            self.boss = Some(Boss::new(bkind, boss_x));
-            let page = story::boss_intro_page(bkind);
-            self.start_cinematic(vec![page], AfterCinematic::Play);
-            return;
+        let (boss_kind, boss_x, boss_difficulty) = {
+            let def = self.current_level();
+            (def.boss, def.boss_x, def.difficulty)
+        };
+        if let Some(kind) = boss_kind {
+            let reached = self
+                .players
+                .iter()
+                .any(|p| !p.is_dead() && p.x > boss_x - 360.0);
+            if !self.boss_spawned && reached {
+                self.boss_spawned = true;
+                self.boss = Some(Boss::new(kind, boss_x, boss_difficulty));
+            }
         }
 
         if let Some(b) = &self.boss {
@@ -453,9 +659,24 @@ impl Game {
         if self.boss_death_timer > 0 {
             self.boss_death_timer -= 1;
             if self.boss_death_timer == 0 {
-                self.total_frames += self.stage_frames;
-                let page = story::stage_outro_page(&self.stages[self.stage_index]);
-                self.start_cinematic(vec![page], AfterCinematic::NextStage);
+                self.begin_level_complete();
+                return;
+            }
+        }
+
+        let (width, has_boss) = {
+            let def = self.current_level();
+            (def.width, def.is_boss())
+        };
+        if !has_boss {
+            let all_waves_spawned = self.waves_spawned.iter().all(|spawned| *spawned);
+            let all_monsters_dead = self.monsters.iter().all(|m| !m.is_alive());
+            let at_exit = self
+                .players
+                .iter()
+                .any(|p| !p.is_dead() && p.x >= width - 100.0);
+            if all_waves_spawned && all_monsters_dead && at_exit {
+                self.begin_level_complete();
                 return;
             }
         }
@@ -466,18 +687,23 @@ impl Game {
     }
 
     pub fn draw(&self) {
-        let cam = if self.shake > 0 {
+        let cam = if self.shake > 0 && self.settings.screen_shake {
             self.cam_x + gen_range(-5.0, 5.0)
         } else {
             self.cam_x
         };
 
-        let city = &self.sprites.cities[self.stages[self.stage_index].city];
-        let stage_width = self.stages[self.stage_index].width;
+        let city_index = self.stages[self.current_level().stage_index].city;
+        let city = &self.sprites.cities[city_index];
+        let stage_width = self.level_width();
         let bg = CityBackground::new(city, stage_width);
         bg.draw(cam);
 
-        if self.screen != Screen::Title {
+        let show_world = !matches!(
+            self.screen,
+            Screen::Title | Screen::Map | Screen::Scores | Screen::Settings
+        );
+        if show_world {
             for p in &self.pickups {
                 p.draw(cam);
             }
@@ -501,6 +727,9 @@ impl Game {
 
         match self.screen {
             Screen::Title => ui::draw_title(self),
+            Screen::Map => ui::draw_map(self),
+            Screen::Scores => ui::draw_scores(self),
+            Screen::Settings => ui::draw_settings(self),
             Screen::Cinematic => ui::draw_cinematic(self),
             _ => {
                 ui::draw_hud(self);
