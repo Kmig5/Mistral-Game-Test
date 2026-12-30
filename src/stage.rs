@@ -20,6 +20,7 @@ pub struct LevelDef {
     pub stage_index: usize,
     pub level_index: usize,
     pub width: f32,
+    pub background_repeats: usize,
     pub waves: Vec<Wave>,
     pub boss: Option<BossKind>,
     pub boss_x: f32,
@@ -109,10 +110,10 @@ pub fn generate_levels(stages: &[StageDef]) -> Vec<LevelDef> {
         for level_index in 0..LEVELS_PER_STAGE {
             let difficulty = Difficulty::for_level(stage_index, level_index);
             let is_boss = level_index == LEVELS_PER_STAGE - 1;
-            let width = 900.0
-                + stage_index as f32 * 100.0
-                + level_index as f32 * 30.0
-                + if is_boss { 200.0 } else { 0.0 };
+            let background_repeats = 2 + (level_index % 3);
+            let width = background_repeats as f32 * 900.0
+                + stage_index as f32 * 300.0
+                + if is_boss { 450.0 } else { 0.0 };
             let waves = if is_boss {
                 Vec::new()
             } else {
@@ -139,6 +140,7 @@ pub fn generate_levels(stages: &[StageDef]) -> Vec<LevelDef> {
                 stage_index,
                 level_index,
                 width,
+                background_repeats,
                 waves,
                 boss,
                 boss_x,
@@ -167,6 +169,17 @@ mod tests {
             assert_eq!(stage_levels.iter().filter(|level| level.is_boss()).count(), 1);
             assert!(stage_levels.last().unwrap().is_boss());
         }
+    }
+
+    #[test]
+    fn levels_have_long_variable_walking_distances() {
+        let levels = generate_levels(&stages());
+        let shortest = levels.iter().map(|level| level.width).fold(f32::INFINITY, f32::min);
+        let longest = levels.iter().map(|level| level.width).fold(0.0, f32::max);
+        assert!(shortest >= 1800.0);
+        assert!(longest >= 3600.0);
+        assert!(levels[0].width < levels[2].width);
+        assert!(levels.iter().all(|level| level.background_repeats >= 2));
     }
 
     #[test]

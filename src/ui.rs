@@ -1,7 +1,7 @@
 use crate::consts::{PLAYER_MAX_HP, PLAYER_SPECIAL_MAX};
 use crate::display;
 use crate::game::{Game, Screen};
-use crate::input::{self, ControlScheme, TouchAction};
+use crate::input::{self, ControlScheme, TouchAction, TouchDirection};
 use crate::player::Player;
 use crate::stage::LEVELS_PER_STAGE;
 use macroquad::prelude as mq;
@@ -109,35 +109,38 @@ fn draw_button(rect: Rect, label: &str, selected: bool) {
     );
 }
 
-fn draw_joystick(scheme: ControlScheme) {
-    let center = input::joystick_center(scheme);
-    let radius = input::joystick_radius(scheme);
-    let vector = input::touch_joystick_vector(scheme);
-    draw_circle(
-        center.x,
-        center.y,
-        radius + 4.0,
-        Color::new(0.04, 0.06, 0.1, 0.65),
+fn draw_direction_button(scheme: ControlScheme, direction: TouchDirection) {
+    let rect = input::direction_rect(scheme, direction);
+    draw_rectangle(
+        rect.x - 2.0,
+        rect.y - 2.0,
+        rect.w + 4.0,
+        rect.h + 4.0,
+        Color::new(0.8, 0.65, 0.25, 0.9),
     );
-    draw_circle(
-        center.x,
-        center.y,
-        radius,
-        Color::new(0.1, 0.12, 0.18, 0.65),
+    draw_rectangle(
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+        Color::new(0.08, 0.1, 0.16, 0.92),
     );
-    draw_circle(
-        center.x,
-        center.y,
-        radius * 0.82,
-        Color::new(0.2, 0.25, 0.35, 0.5),
-    );
-    let knob = center + vector;
-    draw_circle(
-        knob.x,
-        knob.y,
-        radius * 0.35,
-        Color::new(0.9, 0.8, 0.4, 0.95),
-    );
+    let cx = rect.x + rect.w / 2.0;
+    let cy = rect.y + rect.h / 2.0;
+    let arrow = rect.h * 0.28;
+    let (a, b, c) = match direction {
+        TouchDirection::Left => (
+            Vec2::new(cx + arrow * 0.55, cy - arrow),
+            Vec2::new(cx + arrow * 0.55, cy + arrow),
+            Vec2::new(cx - arrow * 0.65, cy),
+        ),
+        TouchDirection::Right => (
+            Vec2::new(cx - arrow * 0.55, cy - arrow),
+            Vec2::new(cx - arrow * 0.55, cy + arrow),
+            Vec2::new(cx + arrow * 0.65, cy),
+        ),
+    };
+    draw_triangle(a, b, c, Color::new(0.95, 0.82, 0.45, 1.0));
 }
 
 fn draw_action_button(scheme: ControlScheme, action: TouchAction, label: &str) {
@@ -172,17 +175,24 @@ pub fn draw_touch_controls(game: &Game) {
     }
     if game.coop {
         for scheme in [ControlScheme::Player1, ControlScheme::Player2] {
-            draw_joystick(scheme);
-            let center = input::joystick_center(scheme);
+            draw_direction_button(scheme, TouchDirection::Left);
+            draw_direction_button(scheme, TouchDirection::Right);
+            let left = input::direction_rect(scheme, TouchDirection::Left);
+            let right = input::direction_rect(scheme, TouchDirection::Right);
             let label = if scheme == ControlScheme::Player1 {
                 "P1"
             } else {
                 "P2"
             };
+            let label_y = if view_width() < 600.0 {
+                input::action_rect(scheme, TouchAction::Jump).y - 24.0
+            } else {
+                left.y - 24.0
+            };
             draw_text_center(
                 label,
-                center.x,
-                center.y - input::joystick_radius(scheme) - 24.0,
+                (left.x + right.x + right.w) / 2.0,
+                label_y,
                 16.0 / display::ui_scale(),
                 YELLOW,
             );
@@ -191,7 +201,8 @@ pub fn draw_touch_controls(game: &Game) {
             draw_action_button(scheme, TouchAction::Special, "ONDE");
         }
     } else {
-        draw_joystick(ControlScheme::Solo);
+        draw_direction_button(ControlScheme::Solo, TouchDirection::Left);
+        draw_direction_button(ControlScheme::Solo, TouchDirection::Right);
         draw_action_button(ControlScheme::Solo, TouchAction::Jump, "SAUT");
         draw_action_button(ControlScheme::Solo, TouchAction::Attack, "ÉPÉE");
         draw_action_button(ControlScheme::Solo, TouchAction::Special, "ONDE");

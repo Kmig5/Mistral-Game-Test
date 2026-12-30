@@ -5,7 +5,7 @@ pub const DESIGN_WIDTH: f32 = 800.0;
 pub const DESIGN_HEIGHT: f32 = 600.0;
 
 /// Ligne où les pieds touchent la route (surface de marche).
-pub const GROUND_Y: f32 = 495.0;
+pub const GROUND_Y: f32 = 450.0;
 
 pub const MOVE_SPEED: f32 = 3.4;
 pub const ACCEL: f32 = 0.35;

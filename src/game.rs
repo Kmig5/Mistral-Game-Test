@@ -762,7 +762,7 @@ impl Game {
         let city_index = self.stages[self.current_level().stage_index].city;
         let city = &self.sprites.cities[city_index];
         let stage_width = self.level_width();
-        let bg = CityBackground::new(city, stage_width);
+        let bg = CityBackground::new(city, stage_width, self.current_level().background_repeats);
         bg.draw(cam);
 
         let show_world = !matches!(
