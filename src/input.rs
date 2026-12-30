@@ -11,13 +11,12 @@ pub fn move_input() -> f32 {
     dir
 }
 
-pub fn jump_pressed() -> bool {
-    is_key_pressed(KeyCode::Space)
-        || is_key_pressed(KeyCode::Up)
-        || is_key_pressed(KeyCode::Z)
-        || is_key_pressed(KeyCode::W)
-}
-
 pub fn confirm_pressed() -> bool {
     is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space)
+}
+
+pub fn attack_pressed() -> bool {
+    is_key_pressed(KeyCode::F)
+        || is_key_pressed(KeyCode::J)
+        || is_mouse_button_pressed(MouseButton::Left)
 }
