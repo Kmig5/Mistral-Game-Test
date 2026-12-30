@@ -19,6 +19,10 @@ jobs:
             rustup toolchain install 1.87.0 --profile minimal &&
             rustup default 1.87.0 &&
             rustup target add armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android &&
+            cargo fetch --locked --target aarch64-linux-android &&
+            miniquad_java=$(find /usr/local/cargo/registry/src -path "*/miniquad-0.4.11/java/MainActivity.java" -print -quit) &&
+            test -n "$miniquad_java" &&
+            sed -i -f /root/src/.github/scripts/patch-miniquad-java.sed "$miniquad_java" &&
             cargo quad-apk build --release
           '
 
