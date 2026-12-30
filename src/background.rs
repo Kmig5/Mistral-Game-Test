@@ -22,22 +22,16 @@ impl<'a> CityBackground<'a> {
         self.draw_road(cam_x);
     }
 
-    /// Backdrop ville : scène composite unique, qui dérive doucement le long du
-    /// stage (pas de tuile -> pas de couture visible).
-    fn draw_far(&self, cam_x: f32) {
+    /// Backdrop ville ajusté à la zone visible, sans débordement horizontal.
+    fn draw_far(&self, _cam_x: f32) {
         let tex = &self.city.far;
-        let scene_w = tex.width() * (SCREEN_HEIGHT / tex.height());
-        let max_off = (scene_w - SCREEN_WIDTH).max(0.0);
-        let denom = (self.stage_width - SCREEN_WIDTH).max(1.0);
-        let t = ((cam_x - SCREEN_WIDTH / 2.0) / denom).clamp(0.0, 1.0);
-        let offset = t * max_off;
         draw_texture_ex(
             tex,
-            -offset,
+            0.0,
             0.0,
             NIGHT_TINT,
             DrawTextureParams {
-                dest_size: Some(Vec2::new(scene_w, SCREEN_HEIGHT)),
+                dest_size: Some(Vec2::new(SCREEN_WIDTH, ROAD_TOP)),
                 ..Default::default()
             },
         );

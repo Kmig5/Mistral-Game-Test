@@ -43,7 +43,22 @@ impl Cinematic {
     }
 }
 
-pub fn intro_pages() -> Vec<Page> {
+pub fn intro_pages(coop: bool) -> Vec<Page> {
+    let controls: Vec<&str> = if coop {
+        vec![
+            "P1 : A/D · W saut · F épée · G onde",
+            "P2 : ←/→ · ↑ saut · K épée · L onde",
+            "Avancez ensemble : la mission est commune.",
+            "Si l’un tombe, l’autre continue ; retour au prochain stage.",
+        ]
+    } else {
+        vec![
+            "A/D ou flèches : marcher",
+            "Espace / W / ↑ : sauter",
+            "F / J / clic : épée · G / clic droit : onde",
+            "La jauge se recharge avec le temps et les coups portés.",
+        ]
+    };
     vec![
         Page::new(
             "L'Ombre grandit",
@@ -51,7 +66,7 @@ pub fn intro_pages() -> Vec<Page> {
                 "Dans un monde où la nuit ne finit jamais,",
                 "l'ombre s'étends sur la cité d'Éleveur.",
                 "",
-                "Un seul guerrier tient encore la ligne.",
+                "Des guerriers tiennent encore la ligne.",
             ],
         ),
         Page::new(
@@ -63,15 +78,10 @@ pub fn intro_pages() -> Vec<Page> {
                 "À la fin de chaque stage, un boss t'attend.",
             ],
         ),
+        Page::new("Contrôles", &controls),
         Page::new(
-            "Contrôles",
-            &[
-                "← → ou Q/D : marcher",
-                "F / J / clic : attaquer",
-                "Échap : pause",
-                "",
-                "Appuie sur Entrée pour commencer.",
-            ],
+            "Prêt ?",
+            &["Appuie sur Entrée pour commencer.", "Échap : pause en jeu."],
         ),
     ]
 }

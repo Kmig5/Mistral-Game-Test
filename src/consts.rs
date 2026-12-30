@@ -20,6 +20,13 @@ pub const PLAYER_ATTACK_DURATION: u32 = 22;
 pub const PLAYER_ATTACK_HIT_TIMER: u32 = 12;
 pub const PLAYER_ATTACK_COOLDOWN: u32 = 24;
 pub const PLAYER_INVULN: u32 = 50;
+pub const PLAYER_JUMP_VELOCITY: f32 = 10.5;
+pub const GRAVITY: f32 = 0.55;
+pub const PLAYER_SPECIAL_MAX: u32 = 240;
+pub const PLAYER_SPECIAL_HIT_CHARGE: u32 = 18;
+pub const PLAYER_SPECIAL_DAMAGE: i32 = 3;
+pub const PLAYER_SPECIAL_SPEED: f32 = 8.0;
+pub const PLAYER_SPECIAL_LIFE: u32 = 120;
 
 // ---- Monstres ----
 pub const MONSTER_SPRITE_SIZE: f32 = 100.0;
