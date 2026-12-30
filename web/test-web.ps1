@@ -14,6 +14,7 @@ function Get-StaticContentType {
         ".wasm" { "application/wasm" }
         ".css" { "text/css; charset=utf-8" }
         ".json" { "application/json; charset=utf-8" }
+        ".webmanifest" { "application/manifest+json; charset=utf-8" }
         ".png" { "image/png" }
         ".jpg" { "image/jpeg" }
         ".jpeg" { "image/jpeg" }
@@ -77,10 +78,14 @@ try {
 
     New-Item -ItemType Directory -Force -Path $OutputPath | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $OutputPath "lib") | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $OutputPath "icons") | Out-Null
 
     Copy-Item (Join-Path $ProjectRoot "target/wasm32-unknown-unknown/release/mistral-game-test.wasm") $OutputPath -Force
     Copy-Item (Join-Path $ProjectRoot "web/index.html") $OutputPath -Force
     Copy-Item (Join-Path $ProjectRoot "web/game.js") $OutputPath -Force
+    Copy-Item (Join-Path $ProjectRoot "web/manifest.webmanifest") $OutputPath -Force
+    Copy-Item (Join-Path $ProjectRoot "web/sw.js") $OutputPath -Force
+    Get-ChildItem -Path (Join-Path $ProjectRoot "web/icons") | Copy-Item -Destination (Join-Path $OutputPath "icons") -Force
 
     $MacroquadJs = $null
     if (Test-Path $RegistrySource) {
@@ -94,7 +99,10 @@ try {
     $RequiredFiles = @(
         (Join-Path $OutputPath "mistral-game-test.wasm"),
         (Join-Path $OutputPath "mq_js_bundle.js"),
-        (Join-Path $OutputPath "lib/Swordsman/Idle.png")
+        (Join-Path $OutputPath "lib/Swordsman/Idle.png"),
+        (Join-Path $OutputPath "manifest.webmanifest"),
+        (Join-Path $OutputPath "sw.js"),
+        (Join-Path $OutputPath "icons/icon-192.png")
     )
     foreach ($File in $RequiredFiles) {
         if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { throw "Fichier manquant : $File" }

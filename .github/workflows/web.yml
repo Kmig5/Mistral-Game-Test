@@ -35,7 +35,8 @@ jobs:
         run: |
           mkdir -p dist
           cp target/wasm32-unknown-unknown/release/mistral-game-test.wasm dist/
-          cp web/index.html web/game.js dist/
+          cp web/index.html web/game.js web/manifest.webmanifest web/sw.js dist/
+          cp -R web/icons dist/icons
           macroquad_js=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path '*/macroquad-0.4.16/js/mq_js_bundle.js' -print -quit)
           test -n "$macroquad_js"
           cp "$macroquad_js" dist/mq_js_bundle.js
@@ -43,6 +44,9 @@ jobs:
           test -s dist/mistral-game-test.wasm
           test -s dist/mq_js_bundle.js
           test -s dist/lib/Swordsman/Idle.png
+          test -s dist/manifest.webmanifest
+          test -s dist/sw.js
+          test -s dist/icons/icon-192.png
 
       - name: Configure Pages
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
