@@ -1,0 +1,66 @@
+name: Web
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.87.0 --profile minimal
+          rustup default 1.87.0
+          rustup target add wasm32-unknown-unknown
+
+      - name: Build WebAssembly
+        run: cargo build --release --target wasm32-unknown-unknown --locked
+
+      - name: Assemble static site
+        run: |
+          mkdir -p dist
+          cp target/wasm32-unknown-unknown/release/mistral-game-test.wasm dist/
+          cp web/index.html web/game.js dist/
+          macroquad_js=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path '*/macroquad-0.4.16/js/mq_js_bundle.js' -print -quit)
+          test -n "$macroquad_js"
+          cp "$macroquad_js" dist/mq_js_bundle.js
+          cp -R lib dist/lib
+          test -s dist/mistral-game-test.wasm
+          test -s dist/mq_js_bundle.js
+          test -s dist/lib/Swordsman/Idle.png
+
+      - name: Configure Pages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
