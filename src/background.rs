@@ -6,16 +6,21 @@ use macroquad::prelude::*;
 /// Teinte "nuit" (mode sombre) appliquée aux backgrounds.
 const NIGHT_TINT: Color = Color::new(0.52, 0.57, 0.74, 1.0);
 /// Haut de la route (bordure du trottoir).
-pub const ROAD_TOP: f32 = 470.0;
+pub const ROAD_TOP: f32 = 425.0;
 
 pub struct CityBackground<'a> {
     pub city: &'a CityBg,
     pub stage_width: f32,
+    pub repeats: usize,
 }
 
 impl<'a> CityBackground<'a> {
-    pub fn new(city: &'a CityBg, stage_width: f32) -> Self {
-        Self { city, stage_width }
+    pub fn new(city: &'a CityBg, stage_width: f32, repeats: usize) -> Self {
+        Self {
+            city,
+            stage_width,
+            repeats,
+        }
     }
 
     pub fn draw(&self, cam_x: f32) {
@@ -24,19 +29,47 @@ impl<'a> CityBackground<'a> {
     }
 
     /// Backdrop ville ajusté à la zone visible, sans débordement horizontal.
-    fn draw_far(&self, _cam_x: f32) {
+    fn draw_far(&self, cam_x: f32) {
         let tex = &self.city.far;
+        let view_width = display::world_width();
+        let tile_height = DESIGN_HEIGHT;
+        let tile_width = tile_height * tex.width() / tex.height();
+        let tile_y = DESIGN_HEIGHT - tile_height;
         let top = display::world_top();
-        draw_texture_ex(
-            tex,
-            0.0,
-            top,
-            NIGHT_TINT,
-            DrawTextureParams {
-                dest_size: Some(Vec2::new(display::world_width(), ROAD_TOP - top)),
-                ..Default::default()
-            },
-        );
+        let screen_left = -cam_x + view_width / 2.0;
+
+        if top < 0.0 {
+            draw_texture_ex(
+                tex,
+                screen_left,
+                top,
+                NIGHT_TINT,
+                DrawTextureParams {
+                    dest_size: Some(Vec2::new(view_width, -top)),
+                    source: Some(Rect::new(0.0, 0.0, tex.width(), tex.height() * 0.25)),
+                    ..Default::default()
+                },
+            );
+        }
+
+        let first = ((cam_x - view_width / 2.0) / tile_width).floor() as i32 - 1;
+        let last = ((cam_x + view_width / 2.0) / tile_width).ceil() as i32 + 1;
+        let repeats = self.repeats.max(1) as i32;
+        for index in first..=last {
+            let x = index as f32 * tile_width - cam_x + view_width / 2.0;
+            let pattern = index.rem_euclid(repeats);
+            draw_texture_ex(
+                tex,
+                x,
+                tile_y,
+                NIGHT_TINT,
+                DrawTextureParams {
+                    dest_size: Some(Vec2::new(tile_width, tile_height)),
+                    flip_x: pattern % 2 == 1,
+                    ..Default::default()
+                },
+            );
+        }
     }
 
     /// Route procédurale ancrée au monde (les pointillés défilent avec le joueur,

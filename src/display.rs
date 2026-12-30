@@ -2,7 +2,6 @@ use crate::consts::{DESIGN_HEIGHT, DESIGN_WIDTH};
 use macroquad::prelude::*;
 
 pub struct WorldMetrics {
-    pub scale: f32,
     pub width: f32,
     pub height: f32,
     pub target_y: f32,
@@ -11,11 +10,10 @@ pub struct WorldMetrics {
 fn world_metrics_for(window: Vec2) -> WorldMetrics {
     let scale = (window.x / DESIGN_WIDTH)
         .min(window.y / DESIGN_HEIGHT)
-        .max(0.001);
+        .clamp(0.001, 1.25);
     let width = window.x / scale;
     let height = window.y / scale;
     WorldMetrics {
-        scale,
         width,
         height,
         target_y: DESIGN_HEIGHT - height / 2.0,
@@ -39,7 +37,9 @@ pub fn world_top() -> f32 {
 }
 
 fn ui_scale_for(window: Vec2) -> f32 {
-    world_metrics_for(window).scale.clamp(0.75, 1.5)
+    (window.x / DESIGN_WIDTH)
+        .min(window.y / DESIGN_HEIGHT)
+        .clamp(0.75, 1.5)
 }
 
 pub fn ui_scale() -> f32 {
@@ -95,18 +95,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn landscape_world_fills_the_window_without_changing_scale() {
+    fn landscape_world_caps_the_desktop_scale() {
         let metrics = world_metrics_for(vec2(1600.0, 900.0));
-        assert!((metrics.scale - 1.5).abs() < 0.001);
-        assert!((metrics.width - 1066.666).abs() < 0.01);
-        assert!((metrics.height - 600.0).abs() < 0.001);
-        assert!((metrics.target_y - 300.0).abs() < 0.001);
+        assert!((metrics.width - 1280.0).abs() < 0.01);
+        assert!((metrics.height - 720.0).abs() < 0.001);
+        assert!((metrics.target_y - 240.0).abs() < 0.001);
     }
 
     #[test]
     fn portrait_world_extends_above_the_game_plane() {
         let metrics = world_metrics_for(vec2(400.0, 800.0));
-        assert!((metrics.scale - 0.5).abs() < 0.001);
         assert!((metrics.width - 800.0).abs() < 0.001);
         assert!((metrics.height - 1600.0).abs() < 0.001);
         assert!((metrics.target_y + 200.0).abs() < 0.001);
