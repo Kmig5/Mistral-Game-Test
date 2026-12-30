@@ -8,6 +8,7 @@ const SETTINGS_FILE: &str = "settings.txt";
 #[cfg(target_os = "android")]
 const ANDROID_STORAGE_DIR: &str = "/sdcard/Android/data/com.mistral.ombres/files";
 
+#[cfg(not(target_arch = "wasm32"))]
 fn storage_path(file: &str) -> String {
     #[cfg(target_os = "android")]
     {
@@ -20,13 +21,29 @@ fn storage_path(file: &str) -> String {
 }
 
 fn read_text(file: &str) -> std::io::Result<String> {
-    std::fs::read_to_string(storage_path(file))
+    #[cfg(target_arch = "wasm32")]
+    {
+        return crate::web::read_storage(file).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "storage value not found")
+        });
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::fs::read_to_string(storage_path(file))
+    }
 }
 
 fn write_text(file: &str, content: String) {
-    #[cfg(target_os = "android")]
-    let _ = std::fs::create_dir_all(ANDROID_STORAGE_DIR);
-    let _ = std::fs::write(storage_path(file), content);
+    #[cfg(target_arch = "wasm32")]
+    {
+        crate::web::write_storage(file, &content);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        #[cfg(target_os = "android")]
+        let _ = std::fs::create_dir_all(ANDROID_STORAGE_DIR);
+        let _ = std::fs::write(storage_path(file), content);
+    }
 }
 
 #[derive(Clone, Copy)]

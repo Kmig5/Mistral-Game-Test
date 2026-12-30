@@ -16,10 +16,17 @@ pub enum TouchAction {
 }
 
 pub fn touch_enabled() -> bool {
-    cfg!(any(target_os = "android", target_os = "ios"))
-        || touches()
-            .iter()
-            .any(|touch| !matches!(touch.phase, TouchPhase::Ended | TouchPhase::Cancelled))
+    #[cfg(target_arch = "wasm32")]
+    {
+        return crate::web::touch_device();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        cfg!(any(target_os = "android", target_os = "ios"))
+            || touches()
+                .iter()
+                .any(|touch| !matches!(touch.phase, TouchPhase::Ended | TouchPhase::Cancelled))
+    }
 }
 
 fn logical_touch_position(touch: &Touch) -> Vec2 {

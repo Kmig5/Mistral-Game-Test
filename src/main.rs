@@ -13,6 +13,8 @@ mod story;
 mod sprites;
 mod storage;
 mod ui;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 use game::Game;
 use macroquad::prelude::*;
