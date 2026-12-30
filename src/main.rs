@@ -2,6 +2,7 @@ mod background;
 mod boss;
 mod consts;
 mod difficulty;
+mod display;
 mod entities;
 mod game;
 mod input;
@@ -19,6 +20,7 @@ use sprites::Sprites;
 
 #[macroquad::main("L'Ombre d'Éleveur")]
 async fn main() {
+    simulate_mouse_with_touch(false);
     let sprites = Sprites::load().await;
     let mut game = Game::new(sprites);
     loop {

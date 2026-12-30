@@ -1,5 +1,6 @@
 use crate::consts::{PLAYER_MAX_HP, PLAYER_SPECIAL_MAX, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::game::{Game, Screen};
+use crate::input::{self, ControlScheme, TouchAction};
 use crate::player::Player;
 use crate::stage::LEVELS_PER_STAGE;
 use macroquad::prelude::*;
@@ -54,6 +55,104 @@ fn draw_button(rect: Rect, label: &str, selected: bool) {
     draw_text_center(label, rect.x + rect.w / 2.0, rect.y + 13.0, 20.0, text_color);
 }
 
+fn draw_joystick(scheme: ControlScheme) {
+    let center = input::joystick_center(scheme);
+    let radius = input::joystick_radius(scheme);
+    let vector = input::touch_joystick_vector(scheme);
+    draw_circle(
+        center.x,
+        center.y,
+        radius,
+        Color::new(0.1, 0.12, 0.18, 0.45),
+    );
+    draw_circle(
+        center.x,
+        center.y,
+        radius * 0.82,
+        Color::new(0.2, 0.25, 0.35, 0.35),
+    );
+    let knob = center + vector;
+    draw_circle(
+        knob.x,
+        knob.y,
+        radius * 0.35,
+        Color::new(0.9, 0.8, 0.4, 0.85),
+    );
+}
+
+fn draw_action_button(scheme: ControlScheme, action: TouchAction, label: &str) {
+    let rect = input::action_rect(scheme, action);
+    draw_rectangle(
+        rect.x - 2.0,
+        rect.y - 2.0,
+        rect.w + 4.0,
+        rect.h + 4.0,
+        Color::new(0.8, 0.65, 0.25, 0.8),
+    );
+    draw_rectangle(
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+        Color::new(0.08, 0.1, 0.16, 0.85),
+    );
+    let size = if rect.w < 80.0 { 11.0 } else { 14.0 };
+    draw_text_center(
+        label,
+        rect.x + rect.w / 2.0,
+        rect.y + rect.h / 2.0 - size / 2.0,
+        size,
+        WHITE,
+    );
+}
+
+pub fn draw_touch_controls(game: &Game) {
+    if !input::touch_enabled() {
+        return;
+    }
+    if game.coop {
+        for scheme in [ControlScheme::Player1, ControlScheme::Player2] {
+            draw_joystick(scheme);
+            let center = input::joystick_center(scheme);
+            let label = if scheme == ControlScheme::Player1 {
+                "P1"
+            } else {
+                "P2"
+            };
+            draw_text_center(
+                label,
+                center.x,
+                center.y - input::joystick_radius(scheme) - 24.0,
+                16.0,
+                YELLOW,
+            );
+            draw_action_button(scheme, TouchAction::Jump, "SAUT");
+            draw_action_button(scheme, TouchAction::Attack, "ÉPÉE");
+            draw_action_button(scheme, TouchAction::Special, "ONDE");
+        }
+    } else {
+        draw_joystick(ControlScheme::Solo);
+        draw_action_button(ControlScheme::Solo, TouchAction::Jump, "SAUT");
+        draw_action_button(ControlScheme::Solo, TouchAction::Attack, "ÉPÉE");
+        draw_action_button(ControlScheme::Solo, TouchAction::Special, "ONDE");
+    }
+    let rect = input::pause_rect();
+    draw_rectangle(
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+        Color::new(0.08, 0.1, 0.16, 0.85),
+    );
+    draw_text_center(
+        "PAUSE",
+        rect.x + rect.w / 2.0,
+        rect.y + 8.0,
+        14.0,
+        WHITE,
+    );
+}
+
 pub fn menu_button_rect(index: usize) -> Rect {
     Rect::new(250.0, 205.0 + index as f32 * 58.0, 300.0, 44.0)
 }
@@ -62,7 +161,27 @@ pub fn settings_button_rect(index: usize) -> Rect {
     Rect::new(250.0, 220.0 + index as f32 * 64.0, 300.0, 48.0)
 }
 
-fn map_node_rect(stage: usize, level: usize) -> Rect {
+pub fn overlay_button_rect(index: usize) -> Rect {
+    Rect::new(120.0 + index as f32 * 200.0, 380.0, 180.0, 48.0)
+}
+
+pub fn back_button_rect() -> Rect {
+    Rect::new(300.0, 520.0, 200.0, 48.0)
+}
+
+pub fn map_back_button_rect() -> Rect {
+    Rect::new(10.0, 530.0, 150.0, 48.0)
+}
+
+pub fn map_solo_button_rect() -> Rect {
+    Rect::new(200.0, 530.0, 180.0, 48.0)
+}
+
+pub fn map_coop_button_rect() -> Rect {
+    Rect::new(420.0, 530.0, 180.0, 48.0)
+}
+
+pub fn map_node_rect(stage: usize, level: usize) -> Rect {
     Rect::new(
         100.0 + level as f32 * 62.0,
         90.0 + stage as f32 * 125.0,
@@ -196,6 +315,9 @@ pub fn draw_overlay(game: &Game) {
                 20.0,
                 GRAY,
             );
+            for (i, label) in ["Reprendre", "Recommencer", "Menu"].iter().enumerate() {
+                draw_button(overlay_button_rect(i), label, false);
+            }
         }
         Screen::Dead => {
             draw_rectangle(0.0, 0.0, SCREEN_WIDTH, SCREEN_HEIGHT, Color::new(0.35, 0.0, 0.0, 0.6));
@@ -213,6 +335,9 @@ pub fn draw_overlay(game: &Game) {
                 20.0,
                 WHITE,
             );
+            for (i, label) in ["Réessayer", "Menu"].iter().enumerate() {
+                draw_button(overlay_button_rect(i), label, false);
+            }
         }
         Screen::LevelComplete => {
             draw_rectangle(0.0, 0.0, SCREEN_WIDTH, SCREEN_HEIGHT, Color::new(0.0, 0.0, 0.0, 0.55));
@@ -283,10 +408,13 @@ pub fn draw_overlay(game: &Game) {
             draw_text_center(
                 "Entrée : menu   R : rejouer",
                 SCREEN_WIDTH / 2.0,
-                400.0,
+                350.0,
                 20.0,
                 WHITE,
             );
+            for (i, label) in ["Menu", "Rejouer"].iter().enumerate() {
+                draw_button(overlay_button_rect(i), label, false);
+            }
         }
         _ => {}
     }
@@ -405,13 +533,9 @@ pub fn draw_map(game: &Game) {
         20.0,
         WHITE,
     );
-    draw_text_center(
-        "Entrée : solo · 2 : coop · Échap : menu",
-        SCREEN_WIDTH / 2.0,
-        545.0,
-        18.0,
-        GRAY,
-    );
+    draw_button(map_back_button_rect(), "Menu", false);
+    draw_button(map_solo_button_rect(), "Jouer solo", false);
+    draw_button(map_coop_button_rect(), "Jouer coop", false);
 }
 
 pub fn draw_scores(game: &Game) {
@@ -442,13 +566,7 @@ pub fn draw_scores(game: &Game) {
             );
         }
     }
-    draw_text_center(
-        "Entrée ou Échap : retour",
-        SCREEN_WIDTH / 2.0,
-        540.0,
-        18.0,
-        GRAY,
-    );
+    draw_button(back_button_rect(), "Retour", false);
 }
 
 pub fn draw_settings(game: &Game) {

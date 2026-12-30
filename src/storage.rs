@@ -5,6 +5,30 @@ const OLD_HIGHSCORE_FILE: &str = "highscore.txt";
 const PROGRESS_FILE: &str = "progress.txt";
 const SETTINGS_FILE: &str = "settings.txt";
 
+#[cfg(target_os = "android")]
+const ANDROID_STORAGE_DIR: &str = "/sdcard/Android/data/com.mistral.ombres/files";
+
+fn storage_path(file: &str) -> String {
+    #[cfg(target_os = "android")]
+    {
+        format!("{ANDROID_STORAGE_DIR}/{file}")
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        file.to_string()
+    }
+}
+
+fn read_text(file: &str) -> std::io::Result<String> {
+    std::fs::read_to_string(storage_path(file))
+}
+
+fn write_text(file: &str, content: String) {
+    #[cfg(target_os = "android")]
+    let _ = std::fs::create_dir_all(ANDROID_STORAGE_DIR);
+    let _ = std::fs::write(storage_path(file), content);
+}
+
 #[derive(Clone, Copy)]
 pub struct Settings {
     pub screen_shake: bool,
@@ -22,7 +46,7 @@ impl Default for Settings {
 
 pub fn load_settings() -> Settings {
     let mut settings = Settings::default();
-    if let Ok(text) = std::fs::read_to_string(SETTINGS_FILE) {
+    if let Ok(text) = read_text(SETTINGS_FILE) {
         let mut parts = text.split_whitespace();
         settings.screen_shake = parts.next().map(|v| v == "1").unwrap_or(true);
         settings.fullscreen = parts.next().map(|v| v == "1").unwrap_or(false);
@@ -36,11 +60,11 @@ pub fn save_settings(settings: &Settings) {
         if settings.screen_shake { 1 } else { 0 },
         if settings.fullscreen { 1 } else { 0 }
     );
-    let _ = std::fs::write(SETTINGS_FILE, content);
+    write_text(SETTINGS_FILE, content);
 }
 
 pub fn load_progress() -> (usize, u32) {
-    let Ok(text) = std::fs::read_to_string(PROGRESS_FILE) else {
+    let Ok(text) = read_text(PROGRESS_FILE) else {
         return (0, 0);
     };
     let mut parts = text.split_whitespace();
@@ -50,12 +74,12 @@ pub fn load_progress() -> (usize, u32) {
 }
 
 pub fn save_progress(unlocked: usize, completed_mask: u32) {
-    let _ = std::fs::write(PROGRESS_FILE, format!("{} {}", unlocked, completed_mask));
+    write_text(PROGRESS_FILE, format!("{} {}", unlocked, completed_mask));
 }
 
 pub fn load_highscores() -> Vec<f32> {
-    let text = std::fs::read_to_string(HIGHSCORES_FILE)
-        .or_else(|_| std::fs::read_to_string(OLD_HIGHSCORE_FILE))
+    let text = read_text(HIGHSCORES_FILE)
+        .or_else(|_| read_text(OLD_HIGHSCORE_FILE))
         .unwrap_or_default();
     let mut scores: Vec<f32> = text
         .lines()
@@ -76,5 +100,5 @@ pub fn save_highscore(time: f32) {
         .map(|score| format!("{:.2}", score))
         .collect::<Vec<_>>()
         .join("\n");
-    let _ = std::fs::write(HIGHSCORES_FILE, content);
+    write_text(HIGHSCORES_FILE, content);
 }

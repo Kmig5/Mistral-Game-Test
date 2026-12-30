@@ -1,8 +1,11 @@
 use crate::background::CityBackground;
 use crate::boss::Boss;
 use crate::consts::*;
+use crate::display;
 use crate::entities::{Monster, Pickup, Projectile};
-use crate::input::{confirm_pressed, ControlScheme};
+use crate::input::{
+    confirm_pressed, pause_rect, touch_any_pressed, touch_pressed_in, ControlScheme,
+};
 use crate::particle::{draw_particles, spawn_burst, update_particles, Particle};
 use crate::player::Player;
 use crate::stage::{generate_levels, stages, LevelDef, StageDef, LEVELS_PER_STAGE};
@@ -225,18 +228,24 @@ impl Game {
             self.menu_index = (self.menu_index + 1) % count;
         }
         let (mouse_x, mouse_y) = mouse_position();
+        let mouse = display::pointer_to_design(vec2(mouse_x, mouse_y));
         for i in 0..count {
             let rect = ui::menu_button_rect(i);
-            if mouse_x >= rect.x
-                && mouse_x <= rect.x + rect.w
-                && mouse_y >= rect.y
-                && mouse_y <= rect.y + rect.h
+            if mouse.x >= rect.x
+                && mouse.x <= rect.x + rect.w
+                && mouse.y >= rect.y
+                && mouse.y <= rect.y + rect.h
             {
                 self.menu_index = i;
                 if is_mouse_button_pressed(MouseButton::Left) {
                     self.activate_menu();
                     return;
                 }
+            }
+            if touch_pressed_in(rect) {
+                self.menu_index = i;
+                self.activate_menu();
+                return;
             }
         }
         if confirm_pressed() {
@@ -245,7 +254,10 @@ impl Game {
     }
 
     fn update_map(&mut self) {
-        if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::M) {
+        if is_key_pressed(KeyCode::Escape)
+            || is_key_pressed(KeyCode::M)
+            || is_key_pressed(KeyCode::Back)
+        {
             self.screen = Screen::Title;
             return;
         }
@@ -262,6 +274,26 @@ impl Game {
         }
         if is_key_pressed(KeyCode::Down) && stage + 1 < self.stages.len() {
             self.map_selection += LEVELS_PER_STAGE;
+        }
+        if touch_pressed_in(ui::map_back_button_rect()) {
+            self.screen = Screen::Title;
+            return;
+        }
+        if touch_pressed_in(ui::map_solo_button_rect()) && self.map_selection <= self.unlocked_level {
+            self.start_game(false, self.map_selection, false);
+            return;
+        }
+        if touch_pressed_in(ui::map_coop_button_rect()) && self.map_selection <= self.unlocked_level {
+            self.start_game(true, self.map_selection, false);
+            return;
+        }
+        for stage in 0..self.stages.len() {
+            for level in 0..LEVELS_PER_STAGE {
+                if touch_pressed_in(ui::map_node_rect(stage, level)) {
+                    self.map_selection = stage * LEVELS_PER_STAGE + level;
+                    return;
+                }
+            }
         }
         if self.map_selection <= self.unlocked_level {
             if confirm_pressed() {
@@ -296,12 +328,13 @@ impl Game {
             self.settings_index = (self.settings_index + 1) % count;
         }
         let (mouse_x, mouse_y) = mouse_position();
+        let mouse = display::pointer_to_design(vec2(mouse_x, mouse_y));
         for i in 0..count {
             let rect = ui::settings_button_rect(i);
-            if mouse_x >= rect.x
-                && mouse_x <= rect.x + rect.w
-                && mouse_y >= rect.y
-                && mouse_y <= rect.y + rect.h
+            if mouse.x >= rect.x
+                && mouse.x <= rect.x + rect.w
+                && mouse.y >= rect.y
+                && mouse.y <= rect.y + rect.h
             {
                 self.settings_index = i;
                 if is_mouse_button_pressed(MouseButton::Left) {
@@ -309,10 +342,18 @@ impl Game {
                     return;
                 }
             }
+            if touch_pressed_in(rect) {
+                self.settings_index = i;
+                self.activate_setting();
+                return;
+            }
         }
         if confirm_pressed() {
             self.activate_setting();
-        } else if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::M) {
+        } else if is_key_pressed(KeyCode::Escape)
+            || is_key_pressed(KeyCode::M)
+            || is_key_pressed(KeyCode::Back)
+        {
             self.screen = Screen::Title;
         }
     }
@@ -363,7 +404,7 @@ impl Game {
                 if let Some(cin) = &mut self.cinematic {
                     cin.update();
                     let auto_advance = cin.timer >= 150;
-                    if cin.fade > 0.5 && (confirm_pressed() || auto_advance) {
+                    if cin.fade > 0.5 && (confirm_pressed() || auto_advance || touch_any_pressed()) {
                         let finished = cin.advance();
                         if finished {
                             let after = self.after_cinematic;
@@ -382,6 +423,8 @@ impl Game {
                 if confirm_pressed()
                     || is_key_pressed(KeyCode::Escape)
                     || is_key_pressed(KeyCode::M)
+                    || is_key_pressed(KeyCode::Back)
+                    || touch_pressed_in(ui::back_button_rect())
                 {
                     self.screen = Screen::Title;
                 }
@@ -392,21 +435,34 @@ impl Game {
                 return;
             }
             Screen::Paused => {
-                if is_key_pressed(KeyCode::Escape) {
+                if is_key_pressed(KeyCode::Escape)
+                    || is_key_pressed(KeyCode::Back)
+                    || touch_pressed_in(ui::overlay_button_rect(0))
+                {
                     self.screen = Screen::Playing;
-                } else if is_key_pressed(KeyCode::R) {
+                } else if is_key_pressed(KeyCode::R)
+                    || touch_pressed_in(ui::overlay_button_rect(1))
+                {
                     self.load_level(self.level_index);
                     self.screen = Screen::Playing;
-                } else if is_key_pressed(KeyCode::M) {
+                } else if is_key_pressed(KeyCode::M)
+                    || touch_pressed_in(ui::overlay_button_rect(2))
+                {
                     self.screen = Screen::Title;
                 }
                 return;
             }
             Screen::Dead => {
-                if is_key_pressed(KeyCode::R) || confirm_pressed() {
+                if is_key_pressed(KeyCode::R)
+                    || confirm_pressed()
+                    || touch_pressed_in(ui::overlay_button_rect(0))
+                {
                     self.load_level(self.level_index);
                     self.screen = Screen::Playing;
-                } else if is_key_pressed(KeyCode::M) {
+                } else if is_key_pressed(KeyCode::M)
+                    || is_key_pressed(KeyCode::Back)
+                    || touch_pressed_in(ui::overlay_button_rect(1))
+                {
                     self.screen = Screen::Title;
                 }
                 return;
@@ -421,9 +477,14 @@ impl Game {
                 return;
             }
             Screen::Victory => {
-                if confirm_pressed() || is_key_pressed(KeyCode::M) {
+                if confirm_pressed()
+                    || is_key_pressed(KeyCode::M)
+                    || touch_pressed_in(ui::overlay_button_rect(0))
+                {
                     self.screen = Screen::Title;
-                } else if is_key_pressed(KeyCode::R) {
+                } else if is_key_pressed(KeyCode::R)
+                    || touch_pressed_in(ui::overlay_button_rect(1))
+                {
                     self.start_game(self.coop, 0, false);
                 }
                 return;
@@ -431,7 +492,10 @@ impl Game {
             Screen::Playing => {}
         }
 
-        if is_key_pressed(KeyCode::Escape) {
+        if is_key_pressed(KeyCode::Escape)
+            || is_key_pressed(KeyCode::Back)
+            || touch_pressed_in(pause_rect())
+        {
             self.screen = Screen::Paused;
             return;
         }
@@ -687,6 +751,8 @@ impl Game {
     }
 
     pub fn draw(&self) {
+        clear_background(Color::new(0.02, 0.03, 0.06, 1.0));
+        display::set_design_camera();
         let cam = if self.shake > 0 && self.settings.screen_shake {
             self.cam_x + gen_range(-5.0, 5.0)
         } else {
@@ -733,6 +799,9 @@ impl Game {
             Screen::Cinematic => ui::draw_cinematic(self),
             _ => {
                 ui::draw_hud(self);
+                if self.screen == Screen::Playing {
+                    ui::draw_touch_controls(self);
+                }
                 ui::draw_overlay(self);
             }
         }
