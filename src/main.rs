@@ -1,24 +1,27 @@
+mod background;
+mod boss;
 mod consts;
 mod entities;
 mod game;
 mod input;
-mod level;
 mod particle;
 mod player;
+mod stage;
+mod story;
+mod sprites;
 mod storage;
 mod ui;
 
 use game::Game;
-use macroquad::audio::load_sound;
 use macroquad::prelude::*;
+use sprites::Sprites;
 
-#[macroquad::main("Plateformeur Rust - Mistral Game Test")]
+#[macroquad::main("L'Ombre d'Éleveur")]
 async fn main() {
-    let jump_sound = load_sound("assets/jump.wav").await.unwrap();
-    let coin_sound = load_sound("assets/coin.wav").await.unwrap();
-    let mut game = Game::new();
+    let sprites = Sprites::load().await;
+    let mut game = Game::new(sprites);
     loop {
-        game.update(&jump_sound, &coin_sound);
+        game.update();
         game.draw();
         next_frame().await;
     }

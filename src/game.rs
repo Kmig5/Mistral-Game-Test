@@ -1,148 +1,180 @@
-use crate::consts::{
-    JUMP_FORCE, SCREEN_HEIGHT, SCREEN_WIDTH, SUPER_JUMP_DURATION, SUPER_JUMP_MULT,
-    SHAKE_DURATION,
-};
-use crate::entities::{Coin, Enemy, PowerUp, Spike};
+use crate::background::CityBackground;
+use crate::boss::Boss;
+use crate::consts::*;
+use crate::entities::{Monster, Pickup, Projectile};
 use crate::input::confirm_pressed;
-use crate::level::{levels, LevelDef, Platform};
 use crate::particle::{draw_particles, spawn_burst, update_particles, Particle};
 use crate::player::Player;
+use crate::stage::{stages, StageDef};
 use crate::storage::{load_highscore, save_highscore};
+use crate::story::{self, Cinematic, Page};
+use crate::sprites::Sprites;
 use crate::ui;
-use macroquad::audio::{play_sound, PlaySoundParams, Sound};
-use macroquad::camera::{set_camera, set_default_camera, Camera2D};
 use macroquad::prelude::*;
+use macroquad::rand::gen_range;
 
-#[derive(PartialEq)]
+#[derive(PartialEq, Clone, Copy)]
 pub enum Screen {
     Title,
+    Cinematic,
     Playing,
     Paused,
     Dead,
-    LevelWon,
-    AllWon,
+}
+
+#[derive(Clone, Copy)]
+pub enum AfterCinematic {
+    StartStage(usize),
+    Play,
+    NextStage,
+    Title,
 }
 
 pub struct Game {
     pub screen: Screen,
-    pub levels: Vec<LevelDef>,
-    pub level_index: usize,
-    level_width: f32,
+    pub stages: Vec<StageDef>,
+    pub stage_index: usize,
     pub player: Player,
-    platforms: Vec<Platform>,
-    coins: Vec<Coin>,
-    pub coins_collected: usize,
-    pub total_coins: usize,
-    enemies: Vec<Enemy>,
-    spikes: Vec<Spike>,
-    powerup: Option<PowerUp>,
-    particles: Vec<Particle>,
-    pub super_jump_frames: u32,
-    level_frames: u32,
-    total_frames: u32,
+    pub monsters: Vec<Monster>,
+    pub projectiles: Vec<Projectile>,
+    pub pickups: Vec<Pickup>,
+    pub boss: Option<Boss>,
+    pub particles: Vec<Particle>,
+    pub cam_x: f32,
+    pub frames: u32,
+    pub stage_frames: u32,
+    pub total_frames: u32,
     pub best_time: Option<f32>,
     pub new_record: bool,
-    goal_x: f32,
-    goal_y: f32,
-    camera: Camera2D,
-    pub frames: u32,
+    pub sprites: Sprites,
+    pub cinematic: Option<Cinematic>,
+    after_cinematic: AfterCinematic,
+    waves_spawned: Vec<bool>,
+    boss_spawned: bool,
+    boss_death_timer: u32,
+    shake: u32,
 }
 
 impl Game {
-    pub fn new() -> Self {
-        let levels = levels();
+    pub fn new(sprites: Sprites) -> Self {
         let mut game = Self {
             screen: Screen::Title,
-            levels,
-            level_index: 0,
-            level_width: SCREEN_WIDTH,
-            player: Player::new(50.0, 500.0),
-            platforms: Vec::new(),
-            coins: Vec::new(),
-            coins_collected: 0,
-            total_coins: 0,
-            enemies: Vec::new(),
-            spikes: Vec::new(),
-            powerup: None,
+            stages: stages(),
+            stage_index: 0,
+            player: Player::new(60.0),
+            monsters: Vec::new(),
+            projectiles: Vec::new(),
+            pickups: Vec::new(),
+            boss: None,
             particles: Vec::new(),
-            super_jump_frames: 0,
-            level_frames: 0,
+            cam_x: SCREEN_WIDTH / 2.0,
+            frames: 0,
+            stage_frames: 0,
             total_frames: 0,
             best_time: load_highscore(),
             new_record: false,
-            goal_x: 0.0,
-            goal_y: 0.0,
-            camera: {
-                let mut cam =
-                    Camera2D::from_display_rect(Rect::new(0.0, 0.0, SCREEN_WIDTH, SCREEN_HEIGHT));
-                cam.zoom.y = 2.0 / SCREEN_HEIGHT;
-                cam
-            },
-            frames: 0,
+            sprites,
+            cinematic: None,
+            after_cinematic: AfterCinematic::Title,
+            waves_spawned: Vec::new(),
+            boss_spawned: false,
+            boss_death_timer: 0,
+            shake: 0,
         };
-        game.load_level(0);
+        game.load_stage(0);
         game.screen = Screen::Title;
         game
     }
 
-    fn load_level(&mut self, index: usize) {
-        let def = &self.levels[index];
-        self.level_index = index;
-        self.level_width = def.width;
-        self.player = Player::new(def.spawn.0, def.spawn.1);
-        self.platforms = def.platforms.iter().map(Platform::from_def).collect();
-        self.coins = def.coins.iter().map(|&(x, y)| Coin::new(x, y)).collect();
-        self.coins_collected = 0;
-        self.total_coins = self.coins.len();
-        self.enemies = def
-            .enemies
-            .iter()
-            .map(|&(x, y, min_x, max_x, vx)| Enemy::new(x, y, min_x, max_x, vx))
-            .collect();
-        self.spikes = def
-            .spikes
-            .iter()
-            .map(|&(x, y, w)| Spike::new(x, y, w))
-            .collect();
-        self.powerup = def.powerup.map(|(x, y)| PowerUp::new(x, y));
-        self.particles = Vec::new();
-        self.super_jump_frames = 0;
-        self.level_frames = 0;
-        self.new_record = false;
-        self.goal_x = def.goal.0;
-        self.goal_y = def.goal.1;
-        self.update_camera();
+    fn stage_width(&self) -> f32 {
+        self.stages[self.stage_index].width
     }
 
-    fn start_run(&mut self) {
-        self.total_frames = 0;
-        self.load_level(0);
-        self.screen = Screen::Playing;
+    fn load_stage(&mut self, index: usize) {
+        self.stage_index = index;
+        let def = &self.stages[index];
+        self.player = Player::new(60.0);
+        self.monsters.clear();
+        self.projectiles.clear();
+        self.pickups.clear();
+        self.boss = None;
+        self.particles.clear();
+        self.waves_spawned = vec![false; def.waves.len()];
+        self.boss_spawned = false;
+        self.boss_death_timer = 0;
+        self.stage_frames = 0;
+        self.shake = 0;
+        self.cam_x = self
+            .player
+            .center_x()
+            .clamp(SCREEN_WIDTH / 2.0, (def.width - SCREEN_WIDTH / 2.0).max(SCREEN_WIDTH / 2.0));
     }
 
-    fn update_camera(&mut self) {
-        let target_x = (self.player.x + self.player.width / 2.0).clamp(
-            SCREEN_WIDTH / 2.0,
-            (self.level_width - SCREEN_WIDTH / 2.0).max(SCREEN_WIDTH / 2.0),
-        );
-        self.camera.target = vec2(target_x, SCREEN_HEIGHT / 2.0);
+    fn start_cinematic(&mut self, pages: Vec<Page>, after: AfterCinematic) {
+        self.cinematic = Some(Cinematic::new(pages));
+        self.after_cinematic = after;
+        self.screen = Screen::Cinematic;
     }
 
-    pub fn level_time(&self) -> f32 {
-        self.level_frames as f32 / 60.0
+    fn apply_after(&mut self, after: AfterCinematic) {
+        match after {
+            AfterCinematic::Play => self.screen = Screen::Playing,
+            AfterCinematic::Title => self.screen = Screen::Title,
+            AfterCinematic::StartStage(i) => {
+                self.load_stage(i);
+                let page = story::stage_intro_page(&self.stages[i], i, self.stages.len());
+                self.start_cinematic(vec![page], AfterCinematic::Play);
+            }
+            AfterCinematic::NextStage => {
+                let n = self.stage_index + 1;
+                if n < self.stages.len() {
+                    self.load_stage(n);
+                    let page = story::stage_intro_page(&self.stages[n], n, self.stages.len());
+                    self.start_cinematic(vec![page], AfterCinematic::Play);
+                } else {
+                    // dernier stage terminé : record + générique de fin
+                    let total = self.total_frames as f32 / 60.0;
+                    self.new_record = match self.best_time {
+                        Some(best) if total >= best => false,
+                        _ => {
+                            save_highscore(total);
+                            self.best_time = Some(total);
+                            true
+                        }
+                    };
+                    self.start_cinematic(story::ending_pages(), AfterCinematic::Title);
+                }
+            }
+        }
     }
 
-    pub fn total_time(&self) -> f32 {
-        self.total_frames as f32 / 60.0
-    }
-
-    pub fn update(&mut self, jump_sound: &Sound, coin_sound: &Sound) {
+    pub fn update(&mut self) {
         self.frames += 1;
 
         match self.screen {
             Screen::Title => {
+                let sw = self.stage_width();
+                let span = (sw - SCREEN_WIDTH).max(1.0);
+                self.cam_x =
+                    SCREEN_WIDTH / 2.0 + span * 0.5 * (1.0 - (self.frames as f32 * 0.004).cos());
                 if confirm_pressed() {
-                    self.start_run();
+                    self.total_frames = 0;
+                    self.new_record = false;
+                    self.start_cinematic(story::intro_pages(), AfterCinematic::StartStage(0));
+                }
+                return;
+            }
+            Screen::Cinematic => {
+                if let Some(cin) = &mut self.cinematic {
+                    cin.update();
+                    if confirm_pressed() && cin.fade > 0.5 {
+                        let finished = cin.advance();
+                        if finished {
+                            let after = self.after_cinematic;
+                            self.cinematic = None;
+                            self.apply_after(after);
+                        }
+                    }
                 }
                 return;
             }
@@ -150,7 +182,7 @@ impl Game {
                 if is_key_pressed(KeyCode::Escape) {
                     self.screen = Screen::Playing;
                 } else if is_key_pressed(KeyCode::R) {
-                    self.load_level(self.level_index);
+                    self.load_stage(self.stage_index);
                     self.screen = Screen::Playing;
                 } else if is_key_pressed(KeyCode::M) {
                     self.screen = Screen::Title;
@@ -159,23 +191,9 @@ impl Game {
             }
             Screen::Dead => {
                 if is_key_pressed(KeyCode::R) || confirm_pressed() {
-                    self.load_level(self.level_index);
+                    self.load_stage(self.stage_index);
                     self.screen = Screen::Playing;
                 } else if is_key_pressed(KeyCode::M) {
-                    self.screen = Screen::Title;
-                }
-                return;
-            }
-            Screen::LevelWon => {
-                if is_key_pressed(KeyCode::N) || confirm_pressed() {
-                    let next = self.level_index + 1;
-                    self.load_level(next);
-                    self.screen = Screen::Playing;
-                }
-                return;
-            }
-            Screen::AllWon => {
-                if is_key_pressed(KeyCode::R) || confirm_pressed() {
                     self.screen = Screen::Title;
                 }
                 return;
@@ -188,167 +206,162 @@ impl Game {
             return;
         }
 
-        self.level_frames += 1;
-        let time = self.frames as f32 / 60.0;
+        self.stage_frames += 1;
+        let stage_width = self.stage_width();
 
-        for platform in &mut self.platforms {
-            platform.update(time);
+        // caméra avec zone morte (le joueur peut bouger à l'écran)
+        let deadzone = 130.0;
+        if self.player.center_x() > self.cam_x + deadzone {
+            self.cam_x = self.player.center_x() - deadzone;
+        } else if self.player.center_x() < self.cam_x - deadzone {
+            self.cam_x = self.player.center_x() + deadzone;
         }
-
-        if self.player.on_ground {
-            for platform in &self.platforms {
-                let dx = platform.rect.x - platform.prev_pos.x;
-                let dy = platform.rect.y - platform.prev_pos.y;
-                if (dx != 0.0 || dy != 0.0) && platform.player_standing_on(&self.player) {
-                    self.player.x += dx;
-                    self.player.y += dy;
-                }
-            }
-        }
-
-        if self.super_jump_frames > 0 {
-            self.super_jump_frames -= 1;
-        }
-        let jump_force = if self.super_jump_frames > 0 {
-            JUMP_FORCE * SUPER_JUMP_MULT
-        } else {
-            JUMP_FORCE
-        };
-
-        let fell = self.player.update(
-            &self.platforms,
-            self.level_width,
-            jump_force,
-            &mut self.particles,
-            jump_sound,
+        self.cam_x = self.cam_x.clamp(
+            SCREEN_WIDTH / 2.0,
+            (stage_width - SCREEN_WIDTH / 2.0).max(SCREEN_WIDTH / 2.0),
         );
+
+        // joueur
+        self.player.update(stage_width);
         update_particles(&mut self.particles);
-        self.update_camera();
 
-        for enemy in &mut self.enemies {
-            enemy.update();
-        }
-
-        if self.player.on_ground {
-            for platform in &mut self.platforms {
-                if platform.disappearing
-                    && platform.shake == 0
-                    && platform.gone == 0
-                    && platform.player_standing_on(&self.player)
-                {
-                    platform.shake = SHAKE_DURATION;
+        // attaque du joueur -> monstres & boss
+        if self.player.attack_hit_frame() {
+            let zone = self.player.attack_zone();
+            for m in &mut self.monsters {
+                if m.is_alive() && rects_overlap(&m.rect(), &zone) {
+                    m.hit(self.player.center_x());
+                    spawn_burst(&mut self.particles, m.center_x(), GROUND_Y - 40.0, RED, 8);
+                    if !m.is_alive() && gen_range(0.0, 1.0) < 0.35 {
+                        self.pickups.push(Pickup::new(m.center_x(), GROUND_Y - 30.0));
+                    }
+                }
+            }
+            if let Some(b) = &mut self.boss {
+                if b.is_alive() && rects_overlap(&b.rect(), &zone) {
+                    b.hit(self.player.center_x());
+                    spawn_burst(&mut self.particles, b.center_x(), GROUND_Y - 60.0, ORANGE, 10);
                 }
             }
         }
 
-        for spike in &self.spikes {
-            if spike.hits(&self.player) {
-                self.die();
+        // monstres
+        for m in &mut self.monsters {
+            m.update(&mut self.player, &mut self.projectiles, stage_width);
+        }
+        self.monsters.retain(|m| !m.finished());
+
+        // projectiles
+        self.projectiles.retain_mut(|p| p.update(&mut self.player));
+
+        // pickups
+        for p in &mut self.pickups {
+            if p.update(&self.player) {
+                self.player.heal(1);
+                spawn_burst(&mut self.particles, p.x, p.y, GREEN, 10);
+            }
+        }
+        self.pickups.retain(|p| !p.taken);
+
+        // boss
+        let mut slammed = false;
+        if let Some(b) = &mut self.boss {
+            slammed = b.update(&mut self.player, &mut self.particles, stage_width);
+        }
+        if slammed {
+            self.shake = 14;
+        }
+        if self.shake > 0 {
+            self.shake -= 1;
+        }
+
+        // apparition des vagues de monstres (au fur et à mesure que l'on avance)
+        let n_waves = self.stages[self.stage_index].waves.len();
+        for i in 0..n_waves {
+            if self.waves_spawned[i] {
+                continue;
+            }
+            let trigger = self.stages[self.stage_index].waves[i].trigger_x;
+            if self.player.x > trigger {
+                self.waves_spawned[i] = true;
+                let monsters = self.stages[self.stage_index].waves[i].monsters.clone();
+                for (j, kind) in monsters.iter().enumerate() {
+                    let sx = self.player.x + 300.0 + j as f32 * 70.0;
+                    self.monsters.push(Monster::new(*kind, sx));
+                }
+            }
+        }
+
+        // apparition du boss
+        if !self.boss_spawned && self.player.x > self.stages[self.stage_index].boss_x - 360.0 {
+            self.boss_spawned = true;
+            let bkind = self.stages[self.stage_index].boss;
+            let bx = self.stages[self.stage_index].boss_x;
+            self.boss = Some(Boss::new(bkind, bx));
+            let page = story::boss_intro_page(bkind);
+            self.start_cinematic(vec![page], AfterCinematic::Play);
+            return;
+        }
+
+        // mort du boss -> cinématique de fin de stage
+        if let Some(b) = &self.boss {
+            if !b.is_alive() && self.boss_death_timer == 0 {
+                self.boss_death_timer = 90;
+                spawn_burst(&mut self.particles, b.center_x(), GROUND_Y - 60.0, YELLOW, 30);
+            }
+        }
+        if self.boss_death_timer > 0 {
+            self.boss_death_timer -= 1;
+            if self.boss_death_timer == 0 {
+                self.total_frames += self.stage_frames;
+                let page = story::stage_outro_page(&self.stages[self.stage_index]);
+                self.start_cinematic(vec![page], AfterCinematic::NextStage);
                 return;
             }
         }
 
-        for coin in &mut self.coins {
-            if coin.update(&self.player) {
-                self.coins_collected += 1;
-                play_sound(coin_sound, PlaySoundParams::default());
-                spawn_burst(
-                    &mut self.particles,
-                    coin.x + 10.0,
-                    coin.y + 10.0,
-                    YELLOW,
-                    12,
-                );
-            }
+        // mort du joueur
+        if self.player.is_dead() {
+            self.screen = Screen::Dead;
         }
-
-        if let Some(powerup) = &mut self.powerup {
-            if powerup.update(&self.player) {
-                self.super_jump_frames = SUPER_JUMP_DURATION;
-                spawn_burst(
-                    &mut self.particles,
-                    powerup.x + 10.0,
-                    powerup.y + 15.0,
-                    PURPLE,
-                    12,
-                );
-            }
-        }
-
-        if self.enemies.iter().any(|e| e.hits(&self.player)) || fell {
-            self.die();
-            return;
-        }
-
-        if self.player.x + self.player.width > self.goal_x
-            && self.player.y < self.goal_y + 60.0
-            && self.player.y + self.player.height > self.goal_y
-        {
-            self.total_frames += self.level_frames;
-            if self.level_index + 1 < self.levels.len() {
-                self.screen = Screen::LevelWon;
-            } else {
-                self.screen = Screen::AllWon;
-                let total = self.total_time();
-                self.new_record = match self.best_time {
-                    Some(best) if total >= best => false,
-                    _ => {
-                        save_highscore(total);
-                        self.best_time = Some(total);
-                        true
-                    }
-                };
-            }
-        }
-    }
-
-    fn die(&mut self) {
-        self.screen = Screen::Dead;
-    }
-
-    fn draw_world(&self) {
-        set_camera(&self.camera);
-
-        for platform in &self.platforms {
-            platform.draw();
-        }
-
-        for spike in &self.spikes {
-            spike.draw();
-        }
-
-        draw_line(self.goal_x, self.goal_y, self.goal_x, self.goal_y + 60.0, 3.0, BLACK);
-        let flag_wave = ((self.frames as f32) * 0.1).sin() * 5.0;
-        draw_triangle(
-            Vec2::new(self.goal_x, self.goal_y),
-            Vec2::new(self.goal_x + 30.0, self.goal_y + 10.0 + flag_wave),
-            Vec2::new(self.goal_x, self.goal_y + 25.0),
-            RED,
-        );
-
-        for coin in &self.coins {
-            coin.draw();
-        }
-        if let Some(powerup) = &self.powerup {
-            powerup.draw();
-        }
-        for enemy in &self.enemies {
-            enemy.draw();
-        }
-        self.player.draw();
-        draw_particles(&self.particles);
-
-        set_default_camera();
     }
 
     pub fn draw(&self) {
-        ui::draw_background(self.frames);
-        if self.screen != Screen::Title {
-            self.draw_world();
-            ui::draw_hud(self);
-            ui::draw_overlay(self);
+        let cam = if self.shake > 0 {
+            self.cam_x + gen_range(-5.0, 5.0)
         } else {
-            ui::draw_title(self);
+            self.cam_x
+        };
+
+        let city = &self.sprites.cities[self.stages[self.stage_index].city];
+        let stage_width = self.stages[self.stage_index].width;
+        let bg = CityBackground::new(city, stage_width);
+        bg.draw(cam);
+
+        if self.screen != Screen::Title {
+            for p in &self.pickups {
+                p.draw(cam);
+            }
+            for m in &self.monsters {
+                m.draw(&self.sprites, cam);
+            }
+            if let Some(b) = &self.boss {
+                b.draw(cam);
+            }
+            self.player.draw(&self.sprites, cam);
+            for p in &self.projectiles {
+                p.draw(cam);
+            }
+            draw_particles(&self.particles, cam);
+        }
+
+        match self.screen {
+            Screen::Title => ui::draw_title(self),
+            Screen::Cinematic => ui::draw_cinematic(self),
+            _ => {
+                ui::draw_hud(self);
+                ui::draw_overlay(self);
+            }
         }
     }
 }

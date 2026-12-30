@@ -1,181 +1,395 @@
-use crate::consts::SPIKE_HEIGHT;
+use crate::consts::*;
 use crate::player::Player;
+use crate::sprites::Sprites;
 use macroquad::prelude::*;
 
-pub struct Coin {
-    pub x: f32,
-    pub y: f32,
-    collected: bool,
-    animation: f32,
+#[derive(Clone, Copy, PartialEq)]
+pub enum MonsterKind {
+    Warrior,
+    Berserk,
+    Shaman,
+    Archer,
 }
 
-impl Coin {
-    pub fn new(x: f32, y: f32) -> Self {
+impl MonsterKind {
+    pub fn index(self) -> usize {
+        match self {
+            MonsterKind::Warrior => 0,
+            MonsterKind::Berserk => 1,
+            MonsterKind::Shaman => 2,
+            MonsterKind::Archer => 3,
+        }
+    }
+    pub fn is_ranged(self) -> bool {
+        matches!(self, MonsterKind::Shaman | MonsterKind::Archer)
+    }
+}
+
+struct Stats {
+    hp: i32,
+    speed: f32,
+    damage: i32,
+    attack_range: f32,
+    attack_dur: u32,
+    attack_cd: u32,
+    shoot_cd: u32,
+    keep: f32,
+    proj_speed: f32,
+}
+
+fn stats(kind: MonsterKind) -> Stats {
+    match kind {
+        MonsterKind::Warrior => Stats {
+            hp: 3,
+            speed: 1.4,
+            damage: 1,
+            attack_range: 62.0,
+            attack_dur: 22,
+            attack_cd: 90,
+            shoot_cd: 0,
+            keep: 0.0,
+            proj_speed: 0.0,
+        },
+        MonsterKind::Berserk => Stats {
+            hp: 2,
+            speed: 2.3,
+            damage: 1,
+                attack_range: 56.0,
+            attack_dur: 16,
+            attack_cd: 55,
+            shoot_cd: 0,
+            keep: 0.0,
+            proj_speed: 0.0,
+        },
+        MonsterKind::Shaman => Stats {
+            hp: 2,
+            speed: 1.1,
+            damage: 1,
+            attack_range: 0.0,
+            attack_dur: 18,
+            attack_cd: 0,
+            shoot_cd: 120,
+            keep: 230.0,
+            proj_speed: 4.2,
+        },
+        MonsterKind::Archer => Stats {
+            hp: 2,
+            speed: 1.3,
+            damage: 1,
+            attack_range: 0.0,
+            attack_dur: 16,
+            attack_cd: 0,
+            shoot_cd: 95,
+            keep: 270.0,
+            proj_speed: 5.5,
+        },
+    }
+}
+
+pub struct Monster {
+    pub kind: MonsterKind,
+    pub x: f32,
+    pub width: f32,
+    pub height: f32,
+    hp: i32,
+    kb_vx: f32,
+    facing_right: bool,
+    anim_frame: f32,
+    attack_timer: u32,
+    cooldown: u32,
+    hurt_timer: u32,
+    dead_timer: u32,
+}
+
+impl Monster {
+    pub fn new(kind: MonsterKind, x: f32) -> Self {
+        let s = stats(kind);
         Self {
+            kind,
             x,
-            y,
-            collected: false,
-            animation: 0.0,
+            width: MONSTER_WIDTH,
+            height: MONSTER_HEIGHT,
+            hp: s.hp,
+            kb_vx: 0.0,
+            facing_right: true,
+            anim_frame: 0.0,
+            attack_timer: 0,
+            cooldown: 30,
+            hurt_timer: 0,
+            dead_timer: 0,
         }
     }
 
-    pub fn update(&mut self, player: &Player) -> bool {
-        self.animation += 0.1;
-        if self.collected {
-            return false;
-        }
-        if player.x < self.x + 20.0
-            && player.x + player.width > self.x
-            && player.y < self.y + 20.0
-            && player.y + player.height > self.y
-        {
-            self.collected = true;
-            return true;
-        }
-        false
+    pub fn y(&self) -> f32 {
+        GROUND_Y - self.height
+    }
+    pub fn center_x(&self) -> f32 {
+        self.x + self.width / 2.0
+    }
+    pub fn is_alive(&self) -> bool {
+        self.hp > 0
+    }
+    pub fn finished(&self) -> bool {
+        self.hp <= 0 && self.dead_timer > DEAD_REMOVE_FRAMES
+    }
+    pub fn rect(&self) -> Rect {
+        Rect::new(self.x, self.y(), self.width, self.height)
     }
 
-    pub fn draw(&self) {
-        if self.collected {
+    pub fn hit(&mut self, from_x: f32) {
+        if self.hp <= 0 {
             return;
         }
-        let bounce = (self.animation).sin() * 3.0;
-        draw_circle(self.x + 10.0, self.y + 10.0 + bounce, 10.0, YELLOW);
-        draw_circle(self.x + 10.0, self.y + 10.0 + bounce, 6.0, GOLD);
+        self.hp -= 1;
+        self.hurt_timer = HIT_STUN;
+        let dir = if self.center_x() >= from_x { 1.0 } else { -1.0 };
+        self.kb_vx = dir * KNOCKBACK;
+    }
+
+    pub fn update(
+        &mut self,
+        player: &mut Player,
+        projectiles: &mut Vec<Projectile>,
+        stage_width: f32,
+    ) {
+        self.anim_frame += 1.0;
+        if self.cooldown > 0 {
+            self.cooldown -= 1;
+        }
+        if self.attack_timer > 0 {
+            self.attack_timer -= 1;
+        }
+        if self.hurt_timer > 0 {
+            self.hurt_timer -= 1;
+        }
+
+        if self.hp <= 0 {
+            self.dead_timer += 1;
+            return;
+        }
+
+        // knockback
+        self.x += self.kb_vx;
+        self.kb_vx *= 0.82;
+        if self.kb_vx.abs() < 0.1 {
+            self.kb_vx = 0.0;
+        }
+
+        if self.hurt_timer > 0 {
+            self.clamp_x(stage_width);
+            return;
+        }
+
+        let s = stats(self.kind);
+        let dx = player.center_x() - self.center_x();
+        let adx = dx.abs();
+        self.facing_right = dx > 0.0;
+        let dir = if dx > 0.0 { 1.0 } else { -1.0 };
+
+        if s.speed > 0.0 || self.kind.is_ranged() {
+            if self.kind.is_ranged() {
+                // Monstre à distance : garde ses distances et tire.
+                if adx < s.keep * 0.7 {
+                    self.x -= dir * s.speed; // recule
+                } else if adx > s.keep * 1.25 {
+                    self.x += dir * s.speed; // approche
+                }
+                if self.cooldown == 0 && adx < s.keep * 1.6 && adx > 50.0 {
+                    let px = self.center_x();
+                    let py = GROUND_Y - 46.0;
+                    let target_y = player.y() + player.height * 0.4;
+                    let dy = target_y - py;
+                    let dist = (dx * dx + dy * dy).sqrt().max(1.0);
+                    let vx = dx / dist * s.proj_speed;
+                    let vy = dy / dist * s.proj_speed;
+                    projectiles.push(Projectile::new(
+                        px,
+                        py,
+                        vx,
+                        vy,
+                        s.damage,
+                        self.kind == MonsterKind::Shaman,
+                    ));
+                    self.cooldown = s.shoot_cd;
+                    self.attack_timer = s.attack_dur;
+                }
+            } else {
+                // Monstre au contact : avance puis attaque.
+                if self.attack_timer > 0 {
+                    // pendant l'attaque on ne bouge pas
+                    if self.attack_timer == s.attack_dur / 2 && adx < s.attack_range + 24.0 {
+                        player.take_damage(self.center_x(), s.damage);
+                    }
+                } else {
+                    if adx > s.attack_range * 0.8 {
+                        self.x += dir * s.speed;
+                    }
+                    if adx < s.attack_range && self.cooldown == 0 {
+                        self.attack_timer = s.attack_dur;
+                        self.cooldown = s.attack_cd;
+                    }
+                }
+            }
+        }
+
+        self.clamp_x(stage_width);
+    }
+
+    fn clamp_x(&mut self, stage_width: f32) {
+        if self.x < 0.0 {
+            self.x = 0.0;
+        }
+        let max_x = stage_width - self.width;
+        if self.x > max_x {
+            self.x = max_x;
+        }
+    }
+
+    pub fn draw(&self, sprites: &Sprites, cam_x: f32) {
+        let cx = self.center_x() - cam_x + SCREEN_WIDTH / 2.0;
+        let bottom = GROUND_Y;
+        let flip = !self.facing_right;
+        let sheets = &sprites.m[self.kind.index()];
+
+        let mut tint = WHITE;
+        if self.hurt_timer > 0 {
+            tint = Color::new(1.0, 0.6, 0.6, 1.0);
+        }
+
+        if self.hp <= 0 {
+            let frame =
+                ((self.dead_timer as f32 / 60.0) * 6.0) as usize % sheets.dead.frame_count;
+            sheets
+                .dead
+                .draw(cx, bottom, MONSTER_SPRITE_SIZE, frame, flip, tint);
+            return;
+        }
+        if self.hurt_timer > 0 {
+            let frame =
+                ((self.anim_frame / 60.0) * 12.0) as usize % sheets.hurt.frame_count;
+            sheets
+                .hurt
+                .draw(cx, bottom, MONSTER_SPRITE_SIZE, frame, flip, tint);
+            return;
+        }
+        if self.attack_timer > 0 {
+            let dur = stats(self.kind).attack_dur.max(1) as f32;
+            let progress = 1.0 - self.attack_timer as f32 / dur;
+            let frame = ((progress * sheets.attack.frame_count as f32) as usize)
+                .min(sheets.attack.frame_count - 1);
+            sheets
+                .attack
+                .draw(cx, bottom, MONSTER_SPRITE_SIZE, frame, flip, tint);
+            return;
+        }
+        let frame = ((self.anim_frame / 60.0) * 10.0) as usize % sheets.run.frame_count;
+        sheets
+            .run
+            .draw(cx, bottom, MONSTER_SPRITE_SIZE, frame, flip, tint);
     }
 }
 
-pub struct Enemy {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
+pub struct Projectile {
+    pub x: f32,
+    pub y: f32,
     vx: f32,
-    min_x: f32,
-    max_x: f32,
+    vy: f32,
+    damage: i32,
+    magic: bool,
+    life: u32,
 }
 
-impl Enemy {
-    pub fn new(x: f32, y: f32, min_x: f32, max_x: f32, vx: f32) -> Self {
+impl Projectile {
+    pub fn new(x: f32, y: f32, vx: f32, vy: f32, damage: i32, magic: bool) -> Self {
         Self {
             x,
             y,
-            w: 30.0,
-            h: 30.0,
             vx,
-            min_x,
-            max_x,
+            vy,
+            damage,
+            magic,
+            life: 240,
         }
     }
 
-    pub fn update(&mut self) {
+    /// Retourne false si le projectil doit être supprimé.
+    pub fn update(&mut self, player: &mut Player) -> bool {
         self.x += self.vx;
-        if self.x < self.min_x {
-            self.x = self.min_x;
-            self.vx = -self.vx;
+        self.y += self.vy;
+        if self.life > 0 {
+            self.life -= 1;
         }
-        if self.x + self.w > self.max_x {
-            self.x = self.max_x - self.w;
-            self.vx = -self.vx;
+        let pr = Rect::new(player.x, player.y(), player.width, player.height);
+        let pr2 = Rect::new(self.x - 6.0, self.y - 6.0, 12.0, 12.0);
+        if rects_overlap(&pr, &pr2) {
+            player.take_damage(self.x, self.damage);
+            return false;
         }
+        self.life > 0 && self.x > -60.0 && self.x < 100000.0 && self.y > -60.0
     }
 
-    pub fn hits(&self, player: &Player) -> bool {
-        player.x < self.x + self.w
-            && player.x + player.width > self.x
-            && player.y < self.y + self.h
-            && player.y + player.height > self.y
-    }
-
-    pub fn draw(&self) {
-        draw_rectangle(self.x, self.y, self.w, self.h, RED);
-        draw_circle(self.x + 8.0, self.y + 10.0, 3.0, WHITE);
-        draw_circle(self.x + self.w - 8.0, self.y + 10.0, 3.0, WHITE);
-        draw_line(self.x + 5.0, self.y + 5.0, self.x + 12.0, self.y + 8.0, 2.0, BLACK);
-        draw_line(
-            self.x + self.w - 5.0,
-            self.y + 5.0,
-            self.x + self.w - 12.0,
-            self.y + 8.0,
-            2.0,
-            BLACK,
-        );
-    }
-}
-
-pub struct Spike {
-    x: f32,
-    y: f32,
-    w: f32,
-}
-
-impl Spike {
-    pub fn new(x: f32, y: f32, w: f32) -> Self {
-        Self { x, y, w }
-    }
-
-    pub fn hits(&self, player: &Player) -> bool {
-        player.x < self.x + self.w
-            && player.x + player.width > self.x
-            && player.y < self.y + SPIKE_HEIGHT
-            && player.y + player.height > self.y + 8.0
-    }
-
-    pub fn draw(&self) {
-        let count = (self.w / 20.0) as i32;
-        for i in 0..count {
-            let x = self.x + i as f32 * 20.0;
+    pub fn draw(&self, cam_x: f32) {
+        let sx = self.x - cam_x + SCREEN_WIDTH / 2.0;
+        if self.magic {
+            draw_circle(sx, self.y, 7.0, Color::new(0.7, 0.4, 1.0, 0.9));
+            draw_circle(sx, self.y, 3.5, Color::new(0.95, 0.85, 1.0, 1.0));
+        } else {
+            // flèche
+            let dir = if self.vx >= 0.0 { 1.0 } else { -1.0 };
+            draw_line(sx - 10.0 * dir, self.y, sx + 10.0 * dir, self.y, 3.0, Color::new(0.8, 0.7, 0.5, 1.0));
             draw_triangle(
-                Vec2::new(x, self.y + SPIKE_HEIGHT),
-                Vec2::new(x + 10.0, self.y),
-                Vec2::new(x + 20.0, self.y + SPIKE_HEIGHT),
-                Color::new(0.6, 0.6, 0.65, 1.0),
+                Vec2::new(sx + 10.0 * dir, self.y),
+                Vec2::new(sx + 4.0 * dir, self.y - 4.0),
+                Vec2::new(sx + 4.0 * dir, self.y + 4.0),
+                Color::new(0.9, 0.85, 0.7, 1.0),
             );
         }
     }
 }
 
-pub struct PowerUp {
+pub struct Pickup {
     pub x: f32,
     pub y: f32,
-    taken: bool,
-    animation: f32,
+    pub taken: bool,
+    anim: f32,
 }
 
-impl PowerUp {
+impl Pickup {
     pub fn new(x: f32, y: f32) -> Self {
         Self {
             x,
             y,
             taken: false,
-            animation: 0.0,
+            anim: 0.0,
         }
     }
 
+    /// Retourne true si le joueur vient de le ramasser.
     pub fn update(&mut self, player: &Player) -> bool {
-        self.animation += 0.1;
+        self.anim += 0.1;
         if self.taken {
             return false;
         }
-        if player.x < self.x + 20.0
-            && player.x + player.width > self.x
-            && player.y < self.y + 35.0
-            && player.y + player.height > self.y
-        {
+        let pr = Rect::new(player.x, player.y(), player.width, player.height);
+        let pr2 = Rect::new(self.x - 12.0, self.y - 12.0, 24.0, 24.0);
+        if rects_overlap(&pr, &pr2) {
             self.taken = true;
             return true;
         }
         false
     }
 
-    pub fn draw(&self) {
+    pub fn draw(&self, cam_x: f32) {
         if self.taken {
             return;
         }
-        let bounce = (self.animation).sin() * 3.0;
+        let sx = self.x - cam_x + SCREEN_WIDTH / 2.0;
+        let bounce = self.anim.sin() * 4.0;
         let y = self.y + bounce;
-        draw_rectangle(self.x + 5.0, y, 10.0, 8.0, GRAY);
-        draw_rectangle(self.x, y + 8.0, 20.0, 27.0, PURPLE);
-        draw_rectangle(self.x + 3.0, y + 14.0, 14.0, 12.0, Color::new(0.8, 0.4, 1.0, 1.0));
+        // orbe de vie luisant
+        draw_circle(sx, y, 13.0, Color::new(0.2, 0.9, 0.4, 0.25));
+        draw_circle(sx, y, 9.0, Color::new(0.3, 0.95, 0.5, 0.9));
+        draw_rectangle(sx - 2.0, y - 6.0, 4.0, 12.0, WHITE);
+        draw_rectangle(sx - 6.0, y - 2.0, 12.0, 4.0, WHITE);
     }
 }
