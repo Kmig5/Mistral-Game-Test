@@ -11,20 +11,44 @@ pub enum MonsterKind {
     Berserk,
     Shaman,
     Archer,
+    Brute,
+    Wisp,
 }
 
 impl MonsterKind {
+    pub const ALL: [Self; 6] = [
+        Self::Warrior,
+        Self::Berserk,
+        Self::Shaman,
+        Self::Archer,
+        Self::Brute,
+        Self::Wisp,
+    ];
+
     pub fn index(self) -> usize {
         match self {
             MonsterKind::Warrior => 0,
             MonsterKind::Berserk => 1,
             MonsterKind::Shaman => 2,
             MonsterKind::Archer => 3,
+            MonsterKind::Brute => 0,
+            MonsterKind::Wisp => 2,
         }
     }
     pub fn is_ranged(self) -> bool {
-        matches!(self, MonsterKind::Shaman | MonsterKind::Archer)
+        matches!(
+            self,
+            MonsterKind::Shaman | MonsterKind::Archer | MonsterKind::Wisp
+        )
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Element {
+    Normal,
+    Fire,
+    Ice,
+    Poison,
 }
 
 struct Stats {
@@ -85,11 +109,34 @@ fn stats(kind: MonsterKind) -> Stats {
             keep: 270.0,
             proj_speed: 5.5,
         },
+        MonsterKind::Brute => Stats {
+            hp: 6,
+            speed: 1.0,
+            damage: 2,
+            attack_range: 72.0,
+            attack_dur: 28,
+            attack_cd: 120,
+            shoot_cd: 0,
+            keep: 0.0,
+            proj_speed: 0.0,
+        },
+        MonsterKind::Wisp => Stats {
+            hp: 2,
+            speed: 1.5,
+            damage: 1,
+            attack_range: 0.0,
+            attack_dur: 14,
+            attack_cd: 0,
+            shoot_cd: 80,
+            keep: 210.0,
+            proj_speed: 5.0,
+        },
     }
 }
 
 pub struct Monster {
     pub kind: MonsterKind,
+    pub element: Element,
     pub x: f32,
     pub width: f32,
     pub height: f32,
@@ -109,6 +156,7 @@ impl Monster {
         let s = stats(kind);
         Self {
             kind,
+            element: Element::Normal,
             x,
             width: MONSTER_WIDTH,
             height: MONSTER_HEIGHT,
@@ -122,6 +170,11 @@ impl Monster {
             hurt_timer: 0,
             dead_timer: 0,
         }
+    }
+
+    pub fn with_element(mut self, element: Element) -> Self {
+        self.element = element;
+        self
     }
 
     pub fn y(&self) -> f32 {
@@ -138,10 +191,6 @@ impl Monster {
     }
     pub fn rect(&self) -> Rect {
         Rect::new(self.x, self.y(), self.width, self.height)
-    }
-
-    pub fn hit(&mut self, from_x: f32) {
-        self.hit_with_damage(from_x, 1);
     }
 
     pub fn hit_with_damage(&mut self, from_x: f32, amount: i32) {
@@ -171,6 +220,9 @@ impl Monster {
             self.hurt_timer -= 1;
         }
 
+        if self.element == Element::Poison && self.anim_frame as u32 % 60 == 0 {
+            self.hp -= 1;
+        }
         if self.hp <= 0 {
             self.dead_timer += 1;
             return;
@@ -211,6 +263,12 @@ impl Monster {
         let mut s = stats(self.kind);
         s.speed += self.difficulty.speed_bonus;
         s.damage += self.difficulty.damage_bonus;
+        match self.element {
+            Element::Normal => {}
+            Element::Fire => s.damage += 1,
+            Element::Ice => s.speed *= 0.65,
+            Element::Poison => s.speed *= 0.9,
+        }
         let dx = player.center_x() - self.center_x();
         let adx = dx.abs();
         self.facing_right = dx > 0.0;
@@ -241,7 +299,7 @@ impl Monster {
                         vx,
                         vy,
                         s.damage,
-                        self.kind == MonsterKind::Shaman,
+                        matches!(self.kind, MonsterKind::Shaman | MonsterKind::Wisp),
                     ));
                     self.cooldown = s.shoot_cd;
                     self.attack_timer = s.attack_dur;
@@ -285,22 +343,32 @@ impl Monster {
         let flip = !self.facing_right;
         let sheets = &sprites.m[self.kind.index()];
 
-        let mut tint = WHITE;
+        let mut tint = match self.kind {
+            MonsterKind::Brute => Color::new(1.0, 0.65, 0.4, 1.0),
+            MonsterKind::Wisp => Color::new(0.75, 0.55, 1.0, 1.0),
+            _ => WHITE,
+        };
+        if self.element != Element::Normal {
+            tint = match self.element {
+                Element::Fire => Color::new(1.0, 0.55, 0.3, 1.0),
+                Element::Ice => Color::new(0.55, 0.8, 1.0, 1.0),
+                Element::Poison => Color::new(0.55, 1.0, 0.45, 1.0),
+                Element::Normal => tint,
+            };
+        }
         if self.hurt_timer > 0 {
             tint = Color::new(1.0, 0.6, 0.6, 1.0);
         }
 
         if self.hp <= 0 {
-            let frame =
-                ((self.dead_timer as f32 / 60.0) * 6.0) as usize % sheets.dead.frame_count;
+            let frame = ((self.dead_timer as f32 / 60.0) * 6.0) as usize % sheets.dead.frame_count;
             sheets
                 .dead
                 .draw(cx, bottom, MONSTER_SPRITE_SIZE, frame, flip, tint);
             return;
         }
         if self.hurt_timer > 0 {
-            let frame =
-                ((self.anim_frame / 60.0) * 12.0) as usize % sheets.hurt.frame_count;
+            let frame = ((self.anim_frame / 60.0) * 12.0) as usize % sheets.hurt.frame_count;
             sheets
                 .hurt
                 .draw(cx, bottom, MONSTER_SPRITE_SIZE, frame, flip, tint);
@@ -348,7 +416,11 @@ impl Projectile {
             vx,
             vy,
             damage,
-            kind: if magic { ProjectileKind::Magic } else { ProjectileKind::Arrow },
+            kind: if magic {
+                ProjectileKind::Magic
+            } else {
+                ProjectileKind::Arrow
+            },
             life: 240,
         }
     }
@@ -460,19 +532,28 @@ impl Projectile {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum PickupKind {
+    Health,
+    Coin,
+    Buff,
+}
+
 pub struct Pickup {
     pub x: f32,
     pub y: f32,
     pub taken: bool,
+    pub kind: PickupKind,
     anim: f32,
 }
 
 impl Pickup {
-    pub fn new(x: f32, y: f32) -> Self {
+    pub fn with_kind(x: f32, y: f32, kind: PickupKind) -> Self {
         Self {
             x,
             y,
             taken: false,
+            kind,
             anim: 0.0,
         }
     }
@@ -498,9 +579,34 @@ impl Pickup {
         let sx = self.x - cam_x + display::world_width() / 2.0;
         let bounce = self.anim.sin() * 4.0;
         let y = self.y + bounce;
-        draw_circle(sx, y, 13.0, Color::new(0.2, 0.9, 0.4, 0.25));
-        draw_circle(sx, y, 9.0, Color::new(0.3, 0.95, 0.5, 0.9));
-        draw_rectangle(sx - 2.0, y - 6.0, 4.0, 12.0, WHITE);
-        draw_rectangle(sx - 6.0, y - 2.0, 12.0, 4.0, WHITE);
+        let (outer, inner) = match self.kind {
+            PickupKind::Health => (
+                Color::new(0.2, 0.9, 0.4, 0.25),
+                Color::new(0.3, 0.95, 0.5, 0.9),
+            ),
+            PickupKind::Coin => (
+                Color::new(0.95, 0.75, 0.2, 0.25),
+                Color::new(1.0, 0.85, 0.25, 0.95),
+            ),
+            PickupKind::Buff => (
+                Color::new(0.7, 0.4, 1.0, 0.25),
+                Color::new(0.85, 0.55, 1.0, 0.95),
+            ),
+        };
+        draw_circle(sx, y, 13.0, outer);
+        draw_circle(sx, y, 9.0, inner);
+        match self.kind {
+            PickupKind::Health => {
+                draw_rectangle(sx - 2.0, y - 6.0, 4.0, 12.0, WHITE);
+                draw_rectangle(sx - 6.0, y - 2.0, 12.0, 4.0, WHITE);
+            }
+            PickupKind::Coin => draw_circle(sx, y, 4.0, Color::new(0.45, 0.3, 0.05, 1.0)),
+            PickupKind::Buff => draw_triangle(
+                Vec2::new(sx, y - 6.0),
+                Vec2::new(sx - 5.0, y + 5.0),
+                Vec2::new(sx + 5.0, y + 5.0),
+                WHITE,
+            ),
+        }
     }
 }

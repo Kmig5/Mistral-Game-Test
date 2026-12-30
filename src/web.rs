@@ -1,6 +1,8 @@
 #[link(wasm_import_module = "env")]
 extern "C" {
     fn erica_gaz_touch_device() -> i32;
+    fn erica_gaz_daily_seed() -> i32;
+    fn erica_gaz_vibrate(duration: u32);
     fn erica_gaz_storage_get(
         key: *const u8,
         key_len: usize,
@@ -19,6 +21,14 @@ pub extern "C" fn erica_gaz_game_crate_version() -> u32 {
 
 pub fn touch_device() -> bool {
     unsafe { erica_gaz_touch_device() != 0 }
+}
+
+pub fn daily_seed() -> i32 {
+    unsafe { erica_gaz_daily_seed() }
+}
+
+pub fn vibrate(duration: u32) {
+    unsafe { erica_gaz_vibrate(duration) }
 }
 
 pub fn read_storage(key: &str) -> Option<String> {

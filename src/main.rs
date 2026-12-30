@@ -8,6 +8,8 @@ mod game;
 mod input;
 mod particle;
 mod player;
+mod profile;
+mod modes;
 mod stage;
 mod story;
 mod sprites;
